@@ -1027,16 +1027,25 @@ async function daemon(sub: string | undefined): Promise<void> {
       return;
     }
     case 'ensure': {
-      const { token: _token, ...shown } = await ensureDaemon();
+      const { token: _token, agentToken: _agentToken, ...shown } = await ensureDaemon();
       return out(shown);
     }
     case 'status': {
       const found = await findDaemon();
       if (!found) return out({ running: false, home: openArtifactsHome() });
-      const { token: _token, ...shown } = found.state;
+      const { token: _token, agentToken: _agentToken, ...shown } = found.state;
       // Busy, or held: it runs, and its harnesses cannot be asked for.
       if (!found.answers) return out({ running: true, answering: false, home: openArtifactsHome(), ...shown });
       return out({ running: true, home: openArtifactsHome(), ...shown, ...(await api<object>(found.state, 'harnesses')) });
+    }
+    case 'code': {
+      personOnly('owner-access', 'open-artifacts daemon code');
+      const answer = await daemonCall<{ code: string; expiresInSeconds: number }>('local.code', {});
+      if (argv.includes('--json')) return out(answer);
+      out(`Sign-in code: ${answer.code}`);
+      out('  Enter this code in your local browser to unlock Open Artifacts. It works once, for 5 minutes.');
+      out('  Keep it private and never give it to an agent.');
+      return;
     }
     case 'stop': {
       const found = await findDaemon(undefined, STOP_ANSWER_MS);
@@ -1054,7 +1063,7 @@ async function daemon(sub: string | undefined): Promise<void> {
       personOnly('daemon-restart', 'open-artifacts daemon restart');
       try {
         const { stopped, daemon: started } = await restartDaemon();
-        const { token: _token, ...shown } = started;
+        const { token: _token, agentToken: _agentToken, ...shown } = started;
         return out({ ...(stopped ? { stopped: stopped.pid } : {}), ...shown });
       } catch (error) {
         return die(errorText(error));
@@ -1104,9 +1113,14 @@ function errorText(error: unknown): string {
   return `${String(e?.message ?? error)}${typeof e?.fix === 'string' ? `\n  ${e.fix}` : ''}`;
 }
 
+/** Uses the lower-privilege agent bearer token when running inside an agent session. */
+function cliAuthState(state: DaemonState): DaemonState {
+  return AGENT && state.agentToken ? { ...state, token: state.agentToken } : state;
+}
+
 /** A Library API call whose body is a file's bytes (`types.preview`, `artifacts.import`); a failure ends the command. */
 async function daemonUpload<T>(name: string, bytes: Uint8Array, query: Record<string, string>): Promise<T> {
-  const state = await ensureDaemon();
+  const state = cliAuthState(await ensureDaemon());
   const url = new URL(`/api/open-artifacts.${name}`, state.url);
   for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
   const response = await fetch(url, {
@@ -1155,7 +1169,7 @@ async function readStdin(): Promise<string> {
 
 /** A Library API call whose failure (`{code, message}`) ends the command. */
 async function daemonCall<T>(name: string, body?: unknown): Promise<T> {
-  const state = await ensureDaemon();
+  const state = cliAuthState(await ensureDaemon());
   const answer = await api<T & { code?: unknown; message?: unknown; fix?: unknown }>(state, name, body, { headers: whoHeaders() });
   if (answer && typeof answer === 'object' && typeof answer.code === 'string' && typeof answer.message === 'string') {
     die(`${answer.message}${typeof answer.fix === 'string' ? `\n  ${answer.fix}` : ''}`);
@@ -1171,7 +1185,7 @@ function shareIo(): ShareCommandIo {
     say: (line) => void writeErr(`${line}\n`),
     personOnly: (act, command, remote) => personOnly(act, command, remote),
     call: async <T,>(name: string, body?: unknown, query?: Record<string, string | undefined>): Promise<T> => {
-      const state = await ensureDaemon();
+      const state = cliAuthState(await ensureDaemon());
       const answer = await api<T & { code?: unknown; message?: unknown; fix?: unknown }>(state, name, body, { headers: whoHeaders(), ...(query ? { query } : {}) });
       if (answer && typeof answer === 'object' && typeof answer.code === 'string' && typeof answer.message === 'string') {
         throw Object.assign(new Error(answer.message), {

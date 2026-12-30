@@ -6,7 +6,7 @@
  * turns it on.
  */
 
-import { TEST_HOME, tempDir, until } from './helpers.ts';
+import { TEST_HOME, tempDir, until, unwrapLocalAuthUrl } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -159,7 +159,7 @@ test('desktop: on, with the app not connected, it is started with the open-artif
   assert.equal(fallback.opened, true);
   assert.equal(fallback.opened_in, 'browser');
   assert.equal(launched.length, 2);
-  assert.equal(browsed.at(-1), fallback.view_url);
+  assert.equal(unwrapLocalAuthUrl(browsed.at(-1)!), fallback.view_url);
   launchAnswer = true;
 });
 

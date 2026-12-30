@@ -171,7 +171,7 @@ test('Ask -> Antigravity PreInvocation -> Stop: marks owner wakes/working and de
   // Person sends from Desktop's Ask pane.
   const askRes = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id: record.id, text: 'brand 换成 Open Artifacts' }),
   });
   const asked = (await askRes.json()) as { via: string; id: string; nudged?: boolean };
@@ -234,7 +234,7 @@ test('ArtifactComments reply answers an Ask request explicitly, and Stop does no
 
   const askRes = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id: record.id, text: '缩短片尾 2 秒' }),
   });
   const asked = (await askRes.json()) as { id: string };

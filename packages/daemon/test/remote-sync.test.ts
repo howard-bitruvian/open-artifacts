@@ -221,7 +221,7 @@ test('publish imports the folder; tools then give the cloud address', async () =
   assert.equal(share.view_url, `${host.url}/a/${id}`);
 
   // The local page sends people to the host while it answers.
-  const page = await fetch(new URL(`/a/${id}`, state.url), { redirect: 'manual' });
+  const page = await fetch(new URL(`/a/${id}`, state.url), { redirect: 'manual', headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(page.status, 302);
   assert.equal(page.headers.get('location'), `${host.url}/a/${id}`);
 
@@ -521,7 +521,7 @@ test('while the host is unreachable, writes wait (status shows them) and go once
   assert.match((read.cloud as { note?: string } | undefined)?.note ?? '', /queued on this computer/);
   const data = await tool('ArtifactData', { action: 'get', url, collection: 'x', doc_id: 'y' });
   assert.match(JSON.stringify(data.error), /queued on this computer/);
-  const page = await fetch(new URL(`/a/${id}`, state.url), { redirect: 'manual' });
+  const page = await fetch(new URL(`/a/${id}`, state.url), { redirect: 'manual', headers: { cookie: daemon.localBrowserCookie() } });
   assert.notEqual(page.status, 302, 'offline: the working copy shows here');
   await page.arrayBuffer();
 

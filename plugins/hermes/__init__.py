@@ -269,6 +269,9 @@ class Adapter:
         # session id -> {"workspace", "title", "seen"}; persisted so a gateway restart re-attaches them
         self.sessions: dict[str, dict] = self._load_sessions()
         self.attached: set[str] = set()
+        # Realpaths of known artifact roots (and the configured Open Artifacts home workspace): post_tool_call only
+        # reports writes inside these roots so unrelated file edits are never sent to the daemon.
+        self.artifact_roots: set[str] = self._default_artifact_roots(env)
         # session id -> messages taken from the daemon that could not be handed on or put back: they go with the
         # session's next tool result (or its next turn's notices), as the kit keeps its leftovers.
         self.leftovers: dict[str, list[dict]] = {}
@@ -395,6 +398,8 @@ class Adapter:
             else:
                 body = {"error": {"code": "unavailable", "message": f"Open Artifacts: {error}"}}
             return json.dumps(body, ensure_ascii=False)
+        if isinstance(result, dict):
+            self._remember_artifact_roots(result)
         waiting = self._take_leftovers(session) + inbox
         if waiting:
             # What waited for this session: hand it over in this result, as the kit does.
@@ -552,9 +557,82 @@ class Adapter:
         if session in self.attached:
             self.bridge.notify_async("session.status", {"session": session, "workspace": workspace, "status": status})
 
+    @staticmethod
+    def _default_artifact_roots(env: dict[str, str]) -> set[str]:
+        roots: set[str] = set()
+        configured = (env.get("OPEN_ARTIFACTS_HOME_WORKSPACE") or env.get("OPEN_ARTIFACT_HOME_WORKSPACE") or "").strip()
+        if configured:
+            roots.add(os.path.realpath(os.path.expanduser(configured)))
+        else:
+            home = Path.home()
+            roots.add(os.path.realpath(str(home / "OpenArtifacts")))
+            legacy = home / "OpenArtifact"
+            if legacy.exists():
+                roots.add(os.path.realpath(str(legacy)))
+        return roots
+
+    def _remember_artifact_roots(self, result: dict) -> None:
+        candidates: list[str] = []
+        root = result.get("root")
+        if isinstance(root, str) and root:
+            candidates.append(root)
+        for item in result.get("artifacts") or ():
+            if isinstance(item, dict) and isinstance(item.get("root"), str) and item["root"]:
+                candidates.append(item["root"])
+        for content in result.get("content") or ():
+            if isinstance(content, dict) and isinstance(content.get("text"), str):
+                try:
+                    parsed = json.loads(content["text"])
+                except Exception:  # noqa: BLE001
+                    continue
+                if isinstance(parsed, dict):
+                    if isinstance(parsed.get("root"), str) and parsed["root"]:
+                        candidates.append(parsed["root"])
+                    for item in parsed.get("artifacts") or ():
+                        if isinstance(item, dict) and isinstance(item.get("root"), str) and item["root"]:
+                            candidates.append(item["root"])
+        if not candidates:
+            return
+        with self._lock:
+            for candidate in candidates:
+                self.artifact_roots.add(os.path.realpath(os.path.expanduser(candidate)))
+
+    def _is_artifact_path(self, real_path: str) -> bool:
+        with self._lock:
+            roots = tuple(self.artifact_roots)
+        for root in roots:
+            if real_path == root or real_path.startswith(root + os.sep):
+                return True
+        # Also allow edits inside a workspace artifact folder that carries a known Open Artifacts marker.
+        markers = (
+            "_artifact.json",
+            os.path.join("project", "deck.json"),
+            os.path.join("project", "canvas.json"),
+            os.path.join("project", "design-system.json"),
+            os.path.join("db", "board", "meta.json"),
+            os.path.join("db", "dash", "meta.json"),
+            os.path.join("db", "film", "meta.json"),
+            os.path.join("sheet", "sheet.json"),
+            os.path.join("doc", "doc.json"),
+        )
+        cur = os.path.dirname(real_path) if not os.path.isdir(real_path) else real_path
+        for _ in range(6):
+            if any(os.path.isfile(os.path.join(cur, m)) for m in markers):
+                with self._lock:
+                    self.artifact_roots.add(cur)
+                return True
+            parent = os.path.dirname(cur)
+            if not parent or parent == cur:
+                break
+            cur = parent
+        return False
+
     def report_wrote(self, session: str, workspace: str, paths: list[str]) -> None:
-        if session in self.attached and paths:
-            self.bridge.notify_async("agent.wrote", {"paths": paths, "caller": self.caller(session, workspace)})
+        if session not in self.attached or not paths:
+            return
+        scoped = [p for p in paths if self._is_artifact_path(p)]
+        if scoped:
+            self.bridge.notify_async("agent.wrote", {"paths": scoped, "caller": self.caller(session, workspace)})
 
     # ---- gateway lifecycle ----
 

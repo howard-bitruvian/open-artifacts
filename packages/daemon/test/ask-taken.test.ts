@@ -57,7 +57,7 @@ async function waiting(name: string): Promise<{ id: string; owner: SessionRef }>
   const record = daemon.store.create({ root: join(workspace, `t-${++n}`), type: 'design', owner, title: `Taken ${n}` });
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id: record.id, text: 'Make it bigger' }),
   });
   assert.equal(response.status, 200);
@@ -130,7 +130,7 @@ async function unowned(): Promise<string> {
   const record = daemon.store.create({ root: join(workspace, `t-${++n}`), type: 'design', title: `Unowned ${n}` });
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id: record.id, text: 'Make the title shorter' }),
   });
   assert.equal(((await response.json()) as { via: string }).via, 'inbox');
@@ -143,7 +143,7 @@ async function unowned(): Promise<string> {
 async function assign(id: string, key: string): Promise<void> {
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.assign`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id, session: key }),
   });
   assert.equal(response.status, 200, await response.text());

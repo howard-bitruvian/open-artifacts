@@ -100,7 +100,7 @@ test('thumbnail: artifactView exposes the thumbnail API URL and GET serves the s
     `/api/open-artifacts.artifacts.thumbnail?id=${encodeURIComponent(made.id)}&v=${encodeURIComponent(stamp)}`,
   );
 
-  const fetched = await fetch(`${state.url}${view.thumbnail}`);
+  const fetched = await fetch(`${state.url}${view.thumbnail}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(fetched.status, 200);
   assert.equal(fetched.headers.get('content-type'), 'image/jpeg');
   assert.deepEqual(Buffer.from(await fetched.arrayBuffer()), jpeg);
@@ -117,7 +117,7 @@ test('thumbnail: artifactView exposes the thumbnail API URL and GET serves the s
   assert.equal(after.contentAt, '2026-06-02T00:00:00.000Z');
   assert.equal(after.thumbnail, view.thumbnail);
   assert.equal(after.thumbnailWanted, undefined);
-  assert.deepEqual(Buffer.from(await (await fetch(`${state.url}${after.thumbnail}`)).arrayBuffer()), jpeg);
+  assert.deepEqual(Buffer.from(await (await fetch(`${state.url}${after.thumbnail}`, { headers: { cookie: daemon.localBrowserCookie() } })).arrayBuffer()), jpeg);
 });
 
 test('thumbnail pick: the chosen picture is served in place of the captured one until it is removed', async () => {
@@ -146,12 +146,12 @@ test('thumbnail pick: the chosen picture is served in place of the captured one 
       body: JSON.stringify({ id: made.id, picture }),
     });
   // The Shell sends it from the daemon's own origin, as JSON, without the token.
-  const pick = await pickAs(dataUrl(chosen), { Origin: state.url });
+  const pick = await pickAs(dataUrl(chosen), { Origin: state.url, Cookie: daemon.localBrowserCookie() });
   assert.equal(pick.status, 200);
   const picked = (await pick.json()) as { thumbnail: string; thumbnailPicked?: boolean };
   assert.equal(picked.thumbnailPicked, true);
   assert.notEqual(picked.thumbnail, auto.thumbnail, 'a new address, so the cached captured picture is not shown');
-  assert.deepEqual(Buffer.from(await (await fetch(`${state.url}${picked.thumbnail}`)).arrayBuffer()), chosen);
+  assert.deepEqual(Buffer.from(await (await fetch(`${state.url}${picked.thumbnail}`, { headers: { cookie: daemon.localBrowserCookie() } })).arrayBuffer()), chosen);
   assert.deepEqual(Buffer.from(daemon['thumbnails'].sharePreview(made)!), chosen, 'a share carries the chosen picture');
 
   const again = (await (await pickAs(dataUrl(chosen))).json()) as { thumbnail: string };
@@ -164,7 +164,7 @@ test('thumbnail pick: the chosen picture is served in place of the captured one 
   const removed = (await (await pickAs(null)).json()) as { thumbnail: string; thumbnailPicked?: boolean };
   assert.equal(removed.thumbnailPicked, undefined);
   assert.equal(removed.thumbnail, auto.thumbnail, 'back to the captured picture');
-  assert.deepEqual(Buffer.from(await (await fetch(`${state.url}${removed.thumbnail}`)).arrayBuffer()), captured);
+  assert.deepEqual(Buffer.from(await (await fetch(`${state.url}${removed.thumbnail}`, { headers: { cookie: daemon.localBrowserCookie() } })).arrayBuffer()), captured);
 });
 
 test('a duplicate has the thumbnails of its original: the captured one, as current as it was, and the chosen one', async () => {
@@ -186,7 +186,7 @@ test('a duplicate has the thumbnails of its original: the captured one, as curre
     return (await answer.json()) as Copy;
   };
   const stampOf = (copy: Copy) => new URL(copy.thumbnail!, state.url).searchParams.get('v');
-  const picture = async (copy: Copy) => Buffer.from(await (await fetch(`${state.url}${copy.thumbnail}`)).arrayBuffer());
+  const picture = async (copy: Copy) => Buffer.from(await (await fetch(`${state.url}${copy.thumbnail}`, { headers: { cookie: daemon.localBrowserCookie() } })).arrayBuffer());
 
   assert.equal((await duplicate()).thumbnail, null, 'none to take over');
 
@@ -230,6 +230,6 @@ test('thumbnail view: the view size is checked before any picture is taken', asy
     body: JSON.stringify({ id: made.id, width: 10, height: 10 }),
   });
   assert.equal(answer.status, 400);
-  const got = await fetch(`${state.url}/api/open-artifacts.artifacts.thumbnail.view?id=${encodeURIComponent(made.id)}`);
+  const got = await fetch(`${state.url}/api/open-artifacts.artifacts.thumbnail.view?id=${encodeURIComponent(made.id)}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(got.status, 405);
 });

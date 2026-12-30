@@ -87,7 +87,7 @@ const allow = async (value: 'protected' | 'sharing' | 'full'): Promise<void> => 
 const WHO = {
   person: (): Record<string, string> => ({ 'content-type': 'application/json', authorization: `Bearer ${state.token}`, 'x-open-artifacts-client': 'cli' }),
   agent: (): Record<string, string> => ({ ...WHO.person(), 'x-open-artifacts-agent': 'codex%20session%20s1' }),
-  page: (): Record<string, string> => ({ 'content-type': 'application/json', origin: new URL(state.url).origin, 'sec-fetch-site': 'same-origin' }),
+  page: (): Record<string, string> => ({ 'content-type': 'application/json', origin: new URL(state.url).origin, 'sec-fetch-site': 'same-origin', cookie: daemon.localBrowserCookie() }),
   otherSite: (): Record<string, string> => ({ 'content-type': 'application/json', origin: 'https://elsewhere.invalid', 'sec-fetch-site': 'cross-site' }),
   nobody: (): Record<string, string> => ({ 'content-type': 'application/json' }),
 };

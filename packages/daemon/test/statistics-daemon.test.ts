@@ -149,7 +149,7 @@ async function call(method: 'GET' | 'POST', name: string, body?: unknown, header
   return { status: res.status, body: (await res.json()) as Record<string, any> };
 }
 const agent = { 'x-open-artifacts-agent': 'claude-code' };
-const page = (): Record<string, string> => ({ origin: state.url });
+const page = (): Record<string, string> => ({ origin: state.url, cookie: daemon.localBrowserCookie() });
 const view = async (): Promise<StatisticsView> => (await call('GET', R.statistics)).body as unknown as StatisticsView;
 const today = async (): Promise<StatisticsView['pending'][number] | undefined> => (await view()).pending.at(-1);
 /** What the service was sent: not what it was asked for. */

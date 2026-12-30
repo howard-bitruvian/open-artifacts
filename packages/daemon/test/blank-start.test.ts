@@ -28,7 +28,7 @@ after(() => daemon.close());
 async function post<T>(name: string, body: unknown): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify(body),
   });
   return { status: response.status, body: (await response.json()) as T };
@@ -42,7 +42,7 @@ async function get<T>(name: string): Promise<T> {
 }
 
 async function boot(id: string): Promise<ShellBoot> {
-  const response = await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}`);
+  const response = await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(response.status, 200);
   return (await response.json()) as ShellBoot;
 }

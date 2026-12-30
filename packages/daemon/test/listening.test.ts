@@ -73,7 +73,7 @@ test('a session with nothing that listens is not woken, but one whose turn runs 
   const seen = () => daemon.artifactView(daemon.store.require(id)).owner?.wakesIdle;
   assert.equal(seen(), false);
   const shell = new AbortController();
-  const events = await fetch(`${state.url}/api/open-artifacts.events`, { signal: shell.signal });
+  const events = await fetch(`${state.url}/api/open-artifacts.events`, { headers: { cookie: daemon.localBrowserCookie() }, signal: shell.signal });
   const heard: string[] = [];
   const reading = (async () => {
     for await (const { data } of readSse(events.body!)) heard.push(data);

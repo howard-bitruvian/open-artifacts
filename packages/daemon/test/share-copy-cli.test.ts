@@ -194,7 +194,7 @@ describe('making a local copy of an artifact shared to the web', { skip }, () =>
     assert.deepEqual(seen.filter((r) => r.auth || r.cookie), [], 'no token, no cookie');
     // Nothing went to the service's API with the person's token for a copy.
     assert.equal(fake.requests.filter((r) => r.path.endsWith('/copy.json')).every((r) => !r.auth), true);
-    const page = await fetch(`${c.daemon!.origin}/a/${made.id}`);
+    const page = await fetch(`${c.daemon!.origin}/a/${made.id}`, { headers: { cookie: c.daemon!.localBrowserCookie() } });
     assert.equal(page.status, 200);
     const log = fs.readFileSync(path.join(c.home, 'logs', 'daemon.log'), 'utf8');
     assert.ok(log.includes(`audit: imported ${copyLink} (a copy of ${pageLink}) as ${made.id}`), 'the daemon log says what was copied');

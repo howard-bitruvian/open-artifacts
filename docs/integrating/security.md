@@ -13,7 +13,8 @@ person; it defends against **web pages** and **other people's words**.
 
 | Boundary | Guarded by |
 | --- | --- |
-| an app calling the daemon | the token in `<home>/daemon.json` (mode `600`) and a loopback connection. `doctor` checks whether anyone else can read the token file |
+| an app calling the daemon | the owner token (`token`) or lower-privilege `agentToken` in `<home>/daemon.json` (mode `600`) and a loopback connection. Agent sessions use `agentToken`, which cannot invoke owner-only actions even without `X-Open-Artifacts-Agent`. `doctor` checks whether anyone else can read the token file |
+| a local browser calling the daemon | a per-boot `HttpOnly; SameSite=Strict` session cookie (`oa-local`) minted via a single-use browser-open ticket (`/__open-artifacts/auth?ticket=...`) or a one-time CLI sign-in code (`open-artifacts daemon code`), plus same-origin `Origin` and `Sec-Fetch-Site` checks on writes. Unauthenticated loopback requests cannot read pages/API or forge writes with a spoofed `Origin` |
 | a browser on another device | optional [owner access](../settings.md#open-your-library-over-https) with HTTPS, a single-use code and a browser session, which the person can keep on a device until 30 days without use and end from this computer. This listener serves only the browser interface |
 | an artifact's page reading another's | a separate origin for each static artifact (`<id>.frame.localhost` locally, a distinct port over HTTPS) |
 | a page in your app speaking for it | declared origins, view tickets ([embedding](embedding.md)); a ticket your app asks for itself (`view.open`) is issued only for this daemon's own artifacts, and a view is taken back (`view.resume`) only by the harness it was issued to, with the ticket |

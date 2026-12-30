@@ -512,7 +512,7 @@ test('origins: a URL entry on the web is remote; a server starting and stopping 
     assert.equal(answer.origins[0], state.url);
     assert.ok(answer.entries.some((e) => e.kind === 'url' && e.type === 'fartype' && e.origin === 'https://types.example.com' && e.remote === true));
     assert.ok(answer.entries.some((e) => e.kind === 'url' && e.type === 'ctxtype' && e.remote === false));
-    const http = (await (await fetch(`${state.url}/api/open-artifacts.embed`)).json()) as EmbedResponse;
+    const http = (await (await fetch(`${state.url}/api/open-artifacts.embed`, { headers: { cookie: daemon.localBrowserCookie() } })).json()) as EmbedResponse;
     assert.deepEqual(http.origins, answer.origins);
     assert.deepEqual(http.hosts, ['app://origins-app'], 'the declared host origins come along');
 
@@ -538,7 +538,7 @@ test('origins: a URL entry on the web is remote; a server starting and stopping 
 test('type servers: types.servers lists the running ones; types.restart stops one (403 from an agent or another origin); it comes back', async () => {
   const id = await create('srvtype', { harness: 'servers-app', session: 'r1', workspace: tempDir('open-artifacts-ws-') });
   await daemon.openPage(daemon.store.require(id));
-  const list = async () => ((await (await fetch(`${state.url}/api/open-artifacts.types.servers`)).json()) as { servers: Array<{ type: string; state: string; url?: string; pid?: number }> }).servers;
+  const list = async () => ((await (await fetch(`${state.url}/api/open-artifacts.types.servers`, { headers: { cookie: daemon.localBrowserCookie() } })).json()) as { servers: Array<{ type: string; state: string; url?: string; pid?: number }> }).servers;
   const running = (await list()).find((s) => s.type === 'srvtype');
   assert.ok(running, 'the server is listed');
   assert.equal(running.state, 'running');
@@ -553,9 +553,9 @@ test('type servers: types.servers lists the running ones; types.restart stops on
   const foreign = await restart({ authorization: `Bearer ${state.token}`, origin: 'http://srv.frame.localhost:1' });
   assert.equal(foreign.status, 403, 'from a page of another origin, even with the token');
   assert.equal((await list()).some((s) => s.type === 'srvtype'), true, 'still running');
-  assert.equal((await fetch(`${state.url}/api/open-artifacts.types.restart?id=srvtype`)).status, 405, 'a POST');
+  assert.equal((await fetch(`${state.url}/api/open-artifacts.types.restart?id=srvtype`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 405, 'a POST');
 
-  const done = await restart({ origin: state.url });
+  const done = await restart({ origin: state.url, cookie: daemon.localBrowserCookie() });
   assert.equal(done.status, 200);
   assert.deepEqual(await done.json(), { id: 'srvtype', stopped: true });
   assert.equal((await list()).some((s) => s.type === 'srvtype'), false);
@@ -608,7 +608,7 @@ test('top-level views over the daemon: host.open carries a ticket; the Shell cla
   try {
     await host.call('session.attach', { session: 'v1', workspace });
     const id = await create('neartype', { harness: 'view-app', session: 'v1', workspace });
-    await fetch(`${state.url}/api/open-artifacts.artifacts.open`, { method: 'POST', headers: { 'content-type': 'application/json', origin: state.url }, body: JSON.stringify({ id }) });
+    await fetch(`${state.url}/api/open-artifacts.artifacts.open`, { method: 'POST', headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() }, body: JSON.stringify({ id }) });
     const open = await until(() => host.calls.find((c) => c.method === 'host.open'), 5000);
     const view = open.params.view as string;
     assert.ok(view);
@@ -641,7 +641,7 @@ test('top-level views over the daemon: host.open carries a ticket; the Shell cla
 
     const post = await fetch(`${state.url}/api/open-artifacts.view`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', origin: state.url },
+      headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
       body: JSON.stringify({ view, key, event: { openArtifacts: 'place', artifact: `open-artifacts://artifact/${id}`, hash: '#s3' } }),
     });
     assert.equal(post.status, 200);

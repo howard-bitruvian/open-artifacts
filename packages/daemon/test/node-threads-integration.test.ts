@@ -224,7 +224,8 @@ describe('type servers in worker threads of a real daemon', { skip }, () => {
     assert.equal(server?.state, 'running', JSON.stringify(server));
     assert.equal(server?.pid, undefined, 'no process of its own');
     ctx.slidesPort = Number(new URL(server!.url!).port);
-    const page = await fetch(opened.view_url!);
+    const daemonToken = (JSON.parse(fs.readFileSync(path.join(ctx.home!, 'daemon.json'), 'utf8')) as { token: string }).token;
+    const page = await fetch(opened.view_url!, { headers: { authorization: `Bearer ${daemonToken}` } });
     assert.equal(page.status, 200);
     const checked = await call({ action: 'call', url: made.url, name: 'check' });
     assert.equal(JSON.stringify(checked).includes('"problems"'), true, JSON.stringify(checked).slice(0, 500));

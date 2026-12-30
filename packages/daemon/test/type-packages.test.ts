@@ -442,7 +442,7 @@ describe('static types: the policy, the archive, import', () => {
     assert.equal(m.typeUid, PLAIN_UID);
     assert.equal(m.type, 'plain');
     // From the home page: JSON with base64.
-    const again = await post(R.import, { name: '/somewhere/plain.zip', data: archive.toString('base64') }, { headers: { Origin: `http://127.0.0.1:${daemon.port}`, 'Sec-Fetch-Site': 'same-origin' } });
+    const again = await post(R.import, { name: '/somewhere/plain.zip', data: archive.toString('base64') }, { headers: { Origin: `http://127.0.0.1:${daemon.port}`, 'Sec-Fetch-Site': 'same-origin', Cookie: daemon.localBrowserCookie() } });
     assert.equal(again.status, 201, JSON.stringify(again.body));
     assert.notEqual(again.body.root, r.body.root);
   });

@@ -81,7 +81,7 @@ async function create(type: string, title: string): Promise<string> {
 
 /** `GET /a/<id>`: the injected boot. */
 async function shellPage(id: string): Promise<ShellBoot> {
-  const response = await fetch(`${state.url}/a/${id}`);
+  const response = await fetch(`${state.url}/a/${id}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(response.status, 200);
   const html = await response.text();
   return JSON.parse(/window\.__OPEN_ARTIFACTS_BOOT__ = (.*);<\/script>/.exec(html)![1]!) as ShellBoot;
@@ -89,7 +89,7 @@ async function shellPage(id: string): Promise<ShellBoot> {
 
 /** `GET artifacts.boot`. */
 async function finished(id: string, fresh = false): Promise<ShellBoot> {
-  const response = await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}${fresh ? '&fresh=1' : ''}`);
+  const response = await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}${fresh ? '&fresh=1' : ''}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(response.status, 200);
   return (await response.json()) as ShellBoot;
 }
@@ -179,7 +179,7 @@ test('a failed open shows as the problem once, and the next page load opens agai
 });
 
 test('artifacts.boot: unknown ids and writes are refused', async () => {
-  assert.equal((await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=art_nothere`)).status, 404);
+  assert.equal((await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=art_nothere`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 404);
   const post = await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=art_nothere`, { method: 'POST', headers: { Authorization: `Bearer ${state.token}` } });
   assert.equal(post.status, 400);
 });
@@ -219,7 +219,7 @@ test("a static entry's framed address visited as a page goes to the Shell", asyn
 test('a page of a URL type is told the language on the Shell’s address, over the browser’s', async () => {
   const id = await create('spoken', 'Told');
   const framed = async (query: string): Promise<string> => {
-    const response = await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}${query}`, { headers: { 'accept-language': 'de-DE,de;q=0.9' } });
+    const response = await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}${query}`, { headers: { 'accept-language': 'de-DE,de;q=0.9', cookie: daemon.localBrowserCookie() } });
     assert.equal(response.status, 200);
     return ((await response.json()) as ShellBoot).page!;
   };
@@ -230,8 +230,8 @@ test('a page of a URL type is told the language on the Shell’s address, over t
 
 test('a boot in another language than its page asked in opens again in it, and in the same one does not', async () => {
   const id = await create('slow', 'Goes on in the app’s language');
-  const pageIn = (query: string): Promise<Response> => fetch(`${state.url}/a/${id}${query}`, { headers: { 'accept-language': 'en-US' } });
-  const bootIn = async (query: string): Promise<ShellBoot> => (await (await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}${query}`, { headers: { 'accept-language': 'en-US' } })).json()) as ShellBoot;
+  const pageIn = (query: string): Promise<Response> => fetch(`${state.url}/a/${id}${query}`, { headers: { 'accept-language': 'en-US', cookie: daemon.localBrowserCookie() } });
+  const bootIn = async (query: string): Promise<ShellBoot> => (await (await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}${query}`, { headers: { 'accept-language': 'en-US', cookie: daemon.localBrowserCookie() } })).json()) as ShellBoot;
   const start = opens.length;
   // The app's language on the page's address, as embedArtifact puts it there: one open.
   await pageIn('?lang=zh-Hans');

@@ -315,9 +315,11 @@ describe('the Hermes plugin in a fake gateway, against a real daemon', { skip: s
     const run = spawnSync('python3', [join(here, 'fake_gateway.py')], { env, encoding: 'utf8', timeout: 110_000 });
     const lines = run.stdout.trim().split(/\r?\n/);
     assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
-    assert.deepEqual(lines.map((line) => line.split(' ')[0]), ['routing', 'failed-call', 'register', 'tools', 'live', 'inbox', 'PASS']);
+    assert.deepEqual(lines.map((line) => line.split(' ')[0]), ['routing', 'failed-call', 'register', 'tools', 'auth-guard', 'live', 'wrote-scope', 'inbox', 'PASS']);
     assert.match(lines[2], /^register ok daemon=\S+ inbox\.return=True$/);
     assert.match(lines[3], /attached=True/);
-    assert.equal(lines[4], 'live ok via=live');
+    assert.equal(lines[4], 'auth-guard ok');
+    assert.equal(lines[5], 'live ok via=live');
+    assert.equal(lines[6], 'wrote-scope ok');
   });
 });

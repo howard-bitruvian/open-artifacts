@@ -109,7 +109,7 @@ function post(name: string, body: unknown, headers: Record<string, string> = {})
 }
 
 const token = (): Record<string, string> => ({ Authorization: `Bearer ${state.token}` });
-const sameOrigin = (): Record<string, string> => ({ Origin: state.url });
+const sameOrigin = (): Record<string, string> => ({ Origin: state.url, Cookie: daemon.localBrowserCookie() });
 
 async function tool(args: Record<string, unknown>, who = caller): Promise<ToolCallResult> {
   const r = await post('tools.call', { name: 'Artifact', arguments: args, caller: who }, token());
@@ -404,7 +404,7 @@ describe('making an artifact with a template', () => {
     assert.deepEqual([rec.type, rec.restricted], ['design', { by: 'template', network: ['https://cdn.example.com'], capabilities: [] }]);
     assert.ok((board.notes as string[]).some((n) => /scripts in its artboards run restricted: they reach only its own origin and Google Fonts, https:\/\/cdn\.example\.com/.test(n)), JSON.stringify(board.notes));
     assert.equal((await tool({ action: 'read', url: board.url })).third_party_notice, TEMPLATE_CONTENT_NOTICE);
-    const shell = await fetch(`${daemon.origin}/a/${rec.id}`);
+    const shell = await fetch(`${daemon.origin}/a/${rec.id}`, { headers: { cookie: daemon.localBrowserCookie() } });
     assert.match(shell.headers.get('content-security-policy') ?? '', /^frame-src http:\/\/design\.type\.localhost:\d+$/, 'the editor’s frame goes nowhere else');
     assert.equal(record(artifactIdOf(String((await make('slides')).url))!).restricted, undefined, 'a deck brings no script');
   });

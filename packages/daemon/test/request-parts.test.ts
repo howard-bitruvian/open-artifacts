@@ -107,7 +107,7 @@ test('the Shell’s Ask pane: its words are the userText, with no snapshot', asy
   const before = delivered.length;
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id: record.id, text: 'Two lines\nof words' }),
   });
   assert.equal(response.status, 200, await response.clone().text());

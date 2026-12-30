@@ -179,7 +179,7 @@ before(async () => {
 });
 after(() => daemon.close());
 
-async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url }): Promise<{ status: number; body: T }> {
+async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url, cookie: daemon.localBrowserCookie() }): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
@@ -189,7 +189,7 @@ async function post<T>(name: string, body: unknown, headers: Record<string, stri
 }
 
 async function get<T>(name: string, query = ''): Promise<T> {
-  return (await (await fetch(`${state.url}/api/open-artifacts.${name}${query}`)).json()) as T;
+  return (await (await fetch(`${state.url}/api/open-artifacts.${name}${query}`, { headers: { cookie: daemon.localBrowserCookie() } })).json()) as T;
 }
 
 async function makeArtifact(title: string): Promise<ArtifactView> {
@@ -226,7 +226,7 @@ test('artifacts.start + GET artifact report owner.openable and artifacts.open_se
 
 test('artifacts.open_session refuses GET, cross-origin, agent calls, unowned artifacts, and apps without openSession', async () => {
   const unowned = await makeArtifact('Unowned');
-  assert.equal((await fetch(`${state.url}/api/open-artifacts.artifacts.open_session?id=${unowned.id}`)).status, 400);
+  assert.equal((await fetch(`${state.url}/api/open-artifacts.artifacts.open_session?id=${unowned.id}`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 400);
   assert.equal((await post('artifacts.open_session', { id: unowned.id })).status, 409);
 
   const plain = await makeArtifact('Plain');

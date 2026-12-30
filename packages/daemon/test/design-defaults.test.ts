@@ -28,14 +28,14 @@ after(() => daemon.close());
 async function post<T>(name: string, body: unknown, headers: Record<string, string> = {}): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url, ...headers },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie(), ...headers },
     body: JSON.stringify(body),
   });
   return { status: response.status, body: (await response.json()) as T };
 }
 
 async function get<T>(name: string): Promise<T> {
-  const response = await fetch(`${state.url}/api/open-artifacts.${name}`);
+  const response = await fetch(`${state.url}/api/open-artifacts.${name}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(response.status, 200);
   return (await response.json()) as T;
 }
