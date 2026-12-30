@@ -240,7 +240,7 @@ describe('the daemon and the command line', () => {
     const asAgent = { 'x-open-artifacts-agent': 'codex:thread-1' };
     const schema = () => daemon.tools.definitions().find((t) => t.name === 'Artifact')!.inputSchema.properties;
     const set = (value: string, extra: Record<string, string> = {}) => fetch(`${state.url}/api/open-artifacts.access.agent.set`, {
-      method: 'POST', headers: { origin: state.url, 'content-type': 'application/json', ...extra }, body: JSON.stringify({ value, key: 'serverPort' }),
+      method: 'POST', headers: { origin: state.url, cookie: daemon.localBrowserCookie(), 'content-type': 'application/json', ...extra }, body: JSON.stringify({ value, key: 'serverPort' }),
     });
     assert.equal(schema().lan, undefined);
     assert.equal((await set('sharing', { origin: 'https://other.invalid' })).status, 403);

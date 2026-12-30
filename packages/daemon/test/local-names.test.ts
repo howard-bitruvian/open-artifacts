@@ -128,7 +128,7 @@ const json = <T>(answer: Answer): T => JSON.parse(answer.body) as T;
 
 /** The finished Shell boot, asked on `host` (the port a forward gives the daemon). */
 async function boot(id: string, host = `127.0.0.1:${daemon.port}`): Promise<ShellBoot> {
-  const answer = await send(host, `/api/open-artifacts.artifacts.boot?id=${id}`);
+  const answer = await send(host, `/api/open-artifacts.artifacts.boot?id=${id}`, { headers: { Cookie: daemon.localBrowserCookie() } });
   assert.equal(answer.status, 200, answer.body);
   return json<ShellBoot>(answer);
 }
@@ -261,7 +261,7 @@ describe('names on the daemon port', () => {
   test('OPEN_ARTIFACTS_EDITOR_ADDRESSES=ports keeps each server on its own port', async () => {
     process.env.OPEN_ARTIFACTS_EDITOR_ADDRESSES = 'ports';
     try {
-      const answer = await send(`127.0.0.1:${daemon.port}`, `/api/open-artifacts.artifacts.boot?id=${id}&fresh=1`);
+      const answer = await send(`127.0.0.1:${daemon.port}`, `/api/open-artifacts.artifacts.boot?id=${id}&fresh=1`, { headers: { Cookie: daemon.localBrowserCookie() } });
       const opened = json<ShellBoot>(answer);
       assert.match(opened.page ?? '', /^http:\/\/127\.0\.0\.1:\d+\/editor\//);
       assert.notEqual(new URL(opened.page!).port, String(daemon.port));
@@ -275,7 +275,7 @@ describe('a forward that gives the daemon another port', () => {
   test("the Shell's own writes on that port pass the origin check, another port's do not", async () => {
     const id = await create('plainpage', 'Forwarded');
     const at = (host: string, origin: string): Promise<Answer> =>
-      send(host, '/api/open-artifacts.artifacts.preview', { method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
+      send(host, '/api/open-artifacts.artifacts.preview', { method: 'POST', headers: { Origin: origin, Cookie: daemon.localBrowserCookie(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
     const own = await at('127.0.0.1:4801', 'http://127.0.0.1:4801');
     assert.equal(own.status, 200, own.body);
     assert.equal(json<{ page_url: string }>(own).page_url, `http://${id}.frame.localhost:4801/`);

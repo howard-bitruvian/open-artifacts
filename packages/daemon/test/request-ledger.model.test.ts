@@ -131,7 +131,7 @@ class World {
       (async () => {
         const response = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
           method: 'POST',
-          headers: { 'content-type': 'application/json', origin: state.url },
+          headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
           body: JSON.stringify({ id: artifactId, text: `Please ${token}` }),
         });
         const answer = (await response.json()) as { via?: string; id?: string };
@@ -229,7 +229,7 @@ class World {
     this.log.push(`assign ${id} to ${session.session}`);
     const response = await fetch(`${state.url}/api/open-artifacts.artifacts.assign`, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', origin: state.url },
+      headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
       body: JSON.stringify({ id, session: key }),
     });
     assert.equal(response.status, 200, await response.clone().text());

@@ -134,7 +134,7 @@ test('the Library view, the Shell boot and the Type API say read_only and both v
   assert.equal(answer.status, 200);
   const said = (await answer.json()) as { read_only?: boolean; type_release?: string; type_version?: string };
   assert.deepEqual([said.read_only, said.type_release, said.type_version], [true, '999.0.0', type.version]);
-  const boot = (await (await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${made.id}`)).json()) as { read_only?: boolean; type_release?: string };
+  const boot = (await (await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${made.id}`, { headers: { cookie: daemon.localBrowserCookie() } })).json()) as { read_only?: boolean; type_release?: string };
   assert.equal(boot.read_only, true);
   assert.equal(boot.type_release, '999.0.0');
 

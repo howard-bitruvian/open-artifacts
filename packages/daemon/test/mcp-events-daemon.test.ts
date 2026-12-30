@@ -116,7 +116,7 @@ async function owned(owner: SessionRef): Promise<string> {
 async function askFromPage(id: string, text: string): Promise<{ via: string }> {
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id, text }),
   });
   assert.equal(response.status, 200);

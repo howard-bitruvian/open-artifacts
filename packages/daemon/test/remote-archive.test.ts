@@ -129,7 +129,7 @@ test('a remote refused answer with an unbounded body fails server_failed; a fair
     return true;
   });
   // The same through the Library's archive route.
-  const zip = await fetch(`${state.url}/api/open-artifacts.artifact.archive?id=${loud.id}`, { headers: { origin: state.url } });
+  const zip = await fetch(`${state.url}/api/open-artifacts.artifact.archive?id=${loud.id}`, { headers: { origin: state.url, cookie: daemon.localBrowserCookie() } });
   const said = (await zip.json()) as { code?: string; message?: string };
   assert.equal(said.code, 'server_failed', JSON.stringify(said));
   await assert.rejects(archiveBytes(await made('arcfair')), (error: { code?: string; message?: string }) => error.code === 'too_large' && /fair: the folder/.test(error.message ?? ''));

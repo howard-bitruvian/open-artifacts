@@ -524,6 +524,45 @@ async function start() {
     sources: profile.offline ? null : releaseNotesSources(process.env.OPEN_ARTIFACTS_RELEASE_NOTES),
   });
 
+  /**
+   * Mints the daemon's per-boot `oa-local` HttpOnly SameSite=Strict browser session cookie using the owner bearer
+   * token and installs it into the three local Electron sessions (`defaultSession`, `PARTITION`, `CAPTURE_PARTITION`),
+   * never into `SERVER_PARTITION` (remote sites stay isolated from local daemon auth).
+   */
+  const syncLocalSessionCookie = async (state: { url: string; token: string } | null) => {
+    if (!state?.url || !state.token) return;
+    try {
+      const minted = await fetch(`${state.url}/api/open-artifacts.local.ticket`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${state.token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ next: '/' }),
+      });
+      if (!minted.ok) return;
+      const payload = (await minted.json()) as { url?: unknown };
+      if (typeof payload.url !== 'string') return;
+      const redeemed = await fetch(payload.url, { redirect: 'manual' });
+      const rawCookie = redeemed.headers.get('set-cookie') ?? '';
+      const match = /^oa-local=([^;]+)/.exec(rawCookie);
+      if (!match?.[1]) return;
+      const value = match[1];
+      const targets = [session.defaultSession, session.fromPartition(PARTITION), session.fromPartition(CAPTURE_PARTITION)];
+      await Promise.all(
+        targets.map((s) =>
+          s.cookies.set({
+            url: state.url,
+            name: 'oa-local',
+            value,
+            path: '/',
+            httpOnly: true,
+            sameSite: 'strict',
+          }),
+        ),
+      );
+    } catch (error) {
+      log(`local.ticket: ${errorInfo(error).message ?? error}`);
+    }
+  };
+
   /** The daemon's origin and the page origins it lists; refused when a development build reached a daemon on 4800. */
   const refreshOrigins = async () => {
     const state = harness.client.state;
@@ -533,6 +572,7 @@ async function start() {
       return false;
     }
     allowlist.setDaemon(state?.url ?? null);
+    await syncLocalSessionCookie(state);
     try {
       allowlist.fromDaemon(await harness.embedOrigins());
     } catch (error) {

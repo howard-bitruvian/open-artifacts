@@ -32,7 +32,7 @@ before(async () => {
 after(() => daemon.close());
 
 /** A JSON POST from the daemon's own page (same origin), as the home page and the Shell send; or with other headers. */
-async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url }): Promise<{ status: number; body: T }> {
+async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url, cookie: daemon.localBrowserCookie() }): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },

@@ -144,7 +144,7 @@ test('artifacts.sync: a read answers the status without a sync, a write syncs wi
 
 test('artifacts.sync: an artifact that is not published has none, and a wrong answer is refused before anything syncs', async () => {
   const plain = daemon.store.create({ type: 'page', title: 'Here only', root: tempDir() }).id;
-  assert.equal((await raw(REPLICA_ROUTES.status, { query: `?id=${plain}` })).status, 404);
+  assert.equal((await raw(REPLICA_ROUTES.status, { query: `?id=${plain}`, headers: { Cookie: daemon.localBrowserCookie() } })).status, 404);
   assert.equal((await call(REPLICA_ROUTES.status, undefined, { id: plain })).code, 'not_found');
   assert.equal((await call(REPLICA_ROUTES.sync, { id: plain })).code, 'not_found');
   assert.equal((await call(REPLICA_ROUTES.sync, { id: 'art_none' })).code, 'not_found');
@@ -185,13 +185,13 @@ test('artifacts.sync.mode: turned live from a local copy it returns by itself; r
   const conflict = await raw(REPLICA_ROUTES.mode, { body: { id, mode: 'live' }, headers: token });
   assert.deepEqual([conflict.status, conflict.body.code], [409, 'conflict']);
   assert.equal((await call(REPLICA_ROUTES.mode, { id, mode: 'cached' })).code, 'invalid_argument');
-  assert.equal((await raw(REPLICA_ROUTES.mode, { query: `?id=${id}` })).status, 405);
+  assert.equal((await raw(REPLICA_ROUTES.mode, { query: `?id=${id}`, headers: token })).status, 405);
 });
 
 test('artifacts.sync.version: the text of one version of a waiting conflict, and of nothing else', async () => {
   const id = publishedCopy(daemon.store, 'Compared');
   const { root } = daemon.store.require(id);
-  const version = (path: string, side: string) => raw(REPLICA_ROUTES.version, { query: `?${new URLSearchParams({ id, path, side })}` });
+  const version = (path: string, side: string) => raw(REPLICA_ROUTES.version, { query: `?${new URLSearchParams({ id, path, side })}`, headers: { Cookie: daemon.localBrowserCookie() } });
   replicas.given.set(id, { state: 'conflict', conflicts: [CONFLICT, GONE] });
   const put = (file: string, content: string | Buffer): void => {
     mkdirSync(dirname(join(root, file)), { recursive: true });
@@ -235,7 +235,7 @@ test('the writes are guarded as every write of the daemon is: another origin or 
 test('a change of a status goes out on the event stream of the library and the Shells', async () => {
   const id = publishedCopy(daemon.store, 'Told');
   const events: LibraryEvent[] = [];
-  const stream = request(new URL(`/api/open-artifacts.${LIBRARY_ROUTES.events}`, state.url), { headers: { Accept: 'text/event-stream' } });
+  const stream = request(new URL(`/api/open-artifacts.${LIBRARY_ROUTES.events}`, state.url), { headers: { Accept: 'text/event-stream', Cookie: daemon.localBrowserCookie() } });
   stream.on('response', (res) => {
     let text = '';
     res.on('data', (chunk) => {
@@ -278,7 +278,7 @@ test('a local copy opens here; an artifact edited on its site opens there', asyn
   const reachable = daemon.link.reachable;
   daemon.link.reachable = () => true;
   try {
-    const page = (id: string): Promise<Response> => fetch(new URL(`/a/${id}`, state.url), { redirect: 'manual' });
+    const page = (id: string): Promise<Response> => fetch(new URL(`/a/${id}`, state.url), { redirect: 'manual', headers: { cookie: daemon.localBrowserCookie() } });
     const local = await page(here);
     await local.arrayBuffer();
     assert.notEqual(local.status, 302, 'the copy is edited here');
@@ -293,7 +293,7 @@ test('a local copy opens here; an artifact edited on its site opens there', asyn
 
 /** A page of the daemon, as a browser asks for it. */
 const visit = async (path: string, headers: Record<string, string> = {}): Promise<{ status: number; to: string | null; csp: string | null; text: string }> => {
-  const answer = await fetch(new URL(path, state.url), { redirect: 'manual', headers });
+  const answer = await fetch(new URL(path, state.url), { redirect: 'manual', headers: { cookie: daemon.localBrowserCookie(), ...headers } });
   return { status: answer.status, to: answer.headers.get('location'), csp: answer.headers.get('content-security-policy'), text: await answer.text() };
 };
 /** What the switch page starts with. */

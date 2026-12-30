@@ -118,3 +118,29 @@ export async function held<T>(work: Promise<T>): Promise<T> {
     clearInterval(timer);
   }
 }
+
+/** Mints a real authenticated local browser session cookie (`oa-local=...`) via `local.ticket` -> `/__open-artifacts/auth`. */
+export async function mintBrowserCookie(state: { url: string; token: string }): Promise<string> {
+  const res = await fetch(`${state.url}/api/open-artifacts.local.ticket`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` },
+    body: JSON.stringify({ next: '/' }),
+  });
+  if (!res.ok) throw new Error(`local.ticket failed: ${res.status}`);
+  const { url } = (await res.json()) as { url: string };
+  const auth = await fetch(url, { redirect: 'manual' });
+  const setCookie = auth.headers.get('set-cookie') ?? '';
+  const pair = setCookie.split(';')[0]?.trim() ?? '';
+  if (!pair.startsWith('oa-local=')) throw new Error(`expected oa-local cookie, got: ${setCookie}`);
+  return pair;
+}
+
+/** Verifies a local browser-open URL uses `/__open-artifacts/auth?ticket=...` and returns its target `${origin}${next}` URL. */
+export function unwrapLocalAuthUrl(url: string): string {
+  const parsed = new URL(url);
+  if (parsed.pathname !== '/__open-artifacts/auth') return url;
+  const ticket = parsed.searchParams.get('ticket');
+  if (!ticket) throw new Error(`local auth URL missing ticket: ${url}`);
+  const next = parsed.searchParams.get('next') ?? '/';
+  return `${parsed.origin}${next}`;
+}

@@ -1547,8 +1547,10 @@ export interface DaemonState {
   url: string;
   port: number;
   pid: number;
-  /** Bearer token of the Library and Harness APIs. */
+  /** Bearer token of the Library and Harness APIs (owner-level). */
   token: string;
+  /** Lower-privilege bearer token for agent sessions; never grants person-only or owner-wake actions. */
+  agentToken?: string;
   version: string;
   startedAt: string;
   /**

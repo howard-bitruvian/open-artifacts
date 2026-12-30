@@ -51,11 +51,13 @@ const only = arg('only');
 
 const log = (message) => console.log(`plugins build: ${message}`);
 
+const noAgentPlugins = process.argv.includes('--no-agent-plugins');
 if (!process.argv.includes('--no-skill') || !existsSync(join(skill, 'vendor', 'open-artifacts.mjs'))) {
-  const run = spawnSync(process.execPath, [join(repo, 'scripts', 'build-skill.mjs')], { stdio: 'inherit' });
+  const skillArgs = [join(repo, 'scripts', 'build-skill.mjs'), ...(noAgentPlugins ? ['--no-agent-plugins'] : [])];
+  const run = spawnSync(process.execPath, skillArgs, { stdio: 'inherit' });
   if (run.status !== 0) throw new Error('the skill build failed');
 }
-assertSkillVendorComplete(skill, { repo, label: 'plugins build' });
+if (!noAgentPlugins) assertSkillVendorComplete(skill, { repo, label: 'plugins build' });
 
 // plugins/dsh is an npm package with its own build (plugins/dsh/scripts/build.mjs, run by scripts/build.mjs): not copied here.
 mkdirSync(out, { recursive: true });

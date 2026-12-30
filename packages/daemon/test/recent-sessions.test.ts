@@ -53,7 +53,7 @@ before(async () => {
 after(() => daemon.close());
 
 async function post<T>(name: string, body: unknown): Promise<{ status: number; body: T }> {
-  const response = await fetch(`${state.url}/api/open-artifacts.${name}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: state.url }, body: JSON.stringify(body) });
+  const response = await fetch(`${state.url}/api/open-artifacts.${name}`, { method: 'POST', headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() }, body: JSON.stringify(body) });
   return { status: response.status, body: (await response.json()) as T };
 }
 async function made(title: string): Promise<ArtifactView> {
@@ -62,7 +62,7 @@ async function made(title: string): Promise<ArtifactView> {
   return out.body;
 }
 const recent = async (): Promise<NonNullable<HarnessesResponse['recent']>> =>
-  ((await (await fetch(`${state.url}/api/open-artifacts.harnesses`)).json()) as HarnessesResponse).recent ?? [];
+  ((await (await fetch(`${state.url}/api/open-artifacts.harnesses`, { headers: { cookie: daemon.localBrowserCookie() } })).json()) as HarnessesResponse).recent ?? [];
 
 test('nudgeReady: an app with a nudge whose program is found and whose app runs', () => {
   assert.equal(nudgeReady('nudgy'), true);

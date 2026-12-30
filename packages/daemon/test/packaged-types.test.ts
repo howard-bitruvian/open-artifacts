@@ -92,7 +92,7 @@ describe('a daemon of such a runtime', () => {
     try {
       const state = (await readDaemon())!;
       assert.deepEqual(state.types, ['design-system', 'slides']);
-      const refused = await fetch(`${state.url}/api/open-artifacts.artifacts.create`, { method: 'POST', headers: { 'content-type': 'application/json', origin: state.url }, body: JSON.stringify({ type: 'motion', title: 'Film' }) });
+      const refused = await fetch(`${state.url}/api/open-artifacts.artifacts.create`, { method: 'POST', headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() }, body: JSON.stringify({ type: 'motion', title: 'Film' }) });
       assert.ok(refused.status >= 400, String(refused.status));
       assert.match(await refused.text(), /My App was packaged without motion artifacts/);
     } finally {
