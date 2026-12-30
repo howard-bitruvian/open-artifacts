@@ -41,7 +41,7 @@ before(async () => {
 
 after(() => daemon.close());
 
-async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url }): Promise<{ status: number; body: T }> {
+async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url, cookie: daemon.localBrowserCookie() }): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
@@ -51,7 +51,7 @@ async function post<T>(name: string, body: unknown, headers: Record<string, stri
 }
 
 async function get<T>(name: string): Promise<T> {
-  const response = await fetch(`${state.url}/api/open-artifacts.${name}`);
+  const response = await fetch(`${state.url}/api/open-artifacts.${name}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(response.status, 200);
   return (await response.json()) as T;
 }

@@ -249,12 +249,12 @@ before(async () => {
 });
 after(() => daemon.close());
 
-async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url }): Promise<{ status: number; body: T }> {
+async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url, cookie: daemon.localBrowserCookie() }): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
   return { status: response.status, body: (await response.json()) as T };
 }
 async function get<T>(name: string, query = ''): Promise<T> {
-  return (await (await fetch(`${state.url}/api/open-artifacts.${name}${query}`)).json()) as T;
+  return (await (await fetch(`${state.url}/api/open-artifacts.${name}${query}`, { headers: { cookie: daemon.localBrowserCookie() } })).json()) as T;
 }
 async function made(title: string): Promise<ArtifactView> {
   const out = await post<ArtifactView>('artifacts.create', { type: 'design', title, folder: join(home, `a-${++n}`) });

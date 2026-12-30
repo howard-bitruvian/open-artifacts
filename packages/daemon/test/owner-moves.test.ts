@@ -41,7 +41,7 @@ async function waitingFor(owner: SessionRef, words: string): Promise<string> {
   const record = daemon.store.create({ root: join(workspace, `a-${++n}`), type: 'design', owner, title: `Moves ${n}` });
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id: record.id, text: words }),
   });
   assert.equal(((await response.json()) as { via: string }).via, 'inbox');

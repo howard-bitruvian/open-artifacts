@@ -209,7 +209,7 @@ describe('HTTPS owner library', () => {
     const other = { cookie: await signIn() };
     const status = api('access.status');
     assert.deepEqual(JSON.parse((await send(status, { headers: first })).text), { agentAccess: 'protected', remote: { origin, signedIn: true } });
-    assert.deepEqual(await (await fetch(`${daemon.origin}/api/open-artifacts.access.status`)).json(), { agentAccess: 'protected', remote: { origin, signedIn: false } });
+    assert.deepEqual(await (await fetch(`${daemon.origin}/api/open-artifacts.access.status`, { headers: { cookie: daemon.localBrowserCookie() } })).json(), { agentAccess: 'protected', remote: { origin, signedIn: false } });
     const signOut = origin + '/_open-artifacts/sign-out';
     assert.equal((await send(signOut, { headers: first })).status, 403);
     assert.equal((await send(signOut, { headers: { ...first, origin: 'https://other.invalid' }, method: 'POST' })).status, 403);
@@ -311,7 +311,7 @@ describe('HTTPS owner library', () => {
     assert.deepEqual(await cli('disable'), { enabled: false });
     await closed;
     for (const at of listening!) await assert.rejects(send(`https://library.test:${at}`));
-    assert.equal((await fetch(daemon.origin)).status, 200);
+    assert.equal((await fetch(daemon.origin, { headers: { cookie: daemon.localBrowserCookie() } })).status, 200);
   });
 
   it('cancels a pending enable when the daemon closes', async () => {
@@ -329,7 +329,7 @@ describe('HTTPS owner library', () => {
       daemon.close();
       await daemon.drained();
       daemon = await start();
-      assert.equal((await fetch(daemon.origin)).status, 200);
+      assert.equal((await fetch(daemon.origin, { headers: { cookie: daemon.localBrowserCookie() } })).status, 200);
       const status = await cli('status');
       assert.equal(status.enabled, false);
       await assert.rejects(send(origin), { code: 'ECONNREFUSED' });
@@ -341,7 +341,7 @@ describe('HTTPS owner library', () => {
     fs.unlinkSync(cert);
     assert.match(await restart(), /Cannot read --cert .*ENOENT/);
     // Settings says why remote access is off, on this computer.
-    const status = await (await fetch(`${daemon.origin}/api/open-artifacts.access.status`)).json();
+    const status = await (await fetch(`${daemon.origin}/api/open-artifacts.access.status`, { headers: { cookie: daemon.localBrowserCookie() } })).json();
     assert.deepEqual(status.remote, { origin: null, signedIn: false, problem: (await cli('status')).problem });
     fs.writeFileSync(path.join(TEST_HOME, 'owner-access.json'), '{');
     assert.match(await restart(), /--host|settings|JSON/i);

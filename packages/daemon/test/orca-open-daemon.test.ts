@@ -5,7 +5,7 @@
  * app that shows pages itself come first.
  */
 
-import { TEST_HOME, tempDir, until } from './helpers.ts';
+import { TEST_HOME, tempDir, until, unwrapLocalAuthUrl } from './helpers.ts';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -56,7 +56,7 @@ test('orca: the browser step did not open it: Orca shows it in the session\'s wo
   assert.equal(opened.opened, true);
   assert.equal(opened.opened_in, 'orca');
   assert.match(String(opened.view_url), /\/a\/art_.*\?panel=share$/);
-  assert.equal(browsed.at(-1), opened.view_url, 'the browser was tried first');
+  assert.equal(unwrapLocalAuthUrl(browsed.at(-1)!), opened.view_url, 'the browser was tried first');
   assert.deepEqual(asked.at(-1), { workspace, url: opened.view_url });
   assert.ok(readFileSync(join(TEST_HOME, 'logs', 'daemon.log'), 'utf8').includes(`open ${made.url}: shown in Orca`));
 });

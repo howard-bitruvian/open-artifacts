@@ -10,7 +10,8 @@
 
 | 边界 | 由什么守护 |
 | --- | --- |
-| 应用调用 daemon | `<home>/daemon.json` 里的令牌（权限 `600`）和回环连接。`doctor` 会检查令牌文件是否能被其他人读取 |
+| 应用调用 daemon | `<home>/daemon.json`（权限 `600`）里的所有者令牌（`token`）或低权限 `agentToken` 和回环连接。Agent 会话使用 `agentToken`，即使不带 `X-Open-Artifacts-Agent` 也无法调用仅限所有者的接口。`doctor` 会检查令牌文件是否能被其他人读取 |
+| 本机浏览器调用 daemon | 每次启动生成的 `HttpOnly; SameSite=Strict` 会话 cookie（`oa-local`），通过一次性浏览器打开票据（`/__open-artifacts/auth?ticket=...`）或一次性命令行登录码（`open-artifacts daemon code`）签发，写入还校验同源 `Origin` 与 `Sec-Fetch-Site`。未认证的本机回环请求无法读取页面/接口，也不能靠伪造 `Origin` 发起写入 |
 | 其他设备的浏览器 | 可选的[远程访问](../settings.zh-CN.md#通过-https-打开自己的作品库)使用 HTTPS、一次性登录码和浏览器会话。这个入口只提供浏览器界面 |
 | 一个作品的页面读取另一个作品 | 每个静态作品有独立的源（本机使用 `<id>.frame.localhost`，通过 HTTPS 访问时使用独立端口） |
 | 你应用里的页面冒充你的应用 | 声明的源、视图票据（[在你的界面里显示页面](embedding.zh-CN.md)）；你的应用自己要的票据（`view.open`）只发给这个 daemon 自己的作品；视图只能由当初拿到它的 harness 凭票据认领回来（`view.resume`） |

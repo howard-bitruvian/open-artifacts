@@ -17,6 +17,7 @@ import { userInfo } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { WorkspaceDirectory, readSharingState } from '@openartifactsai/protocol/workspace-files';
 import { holdsLock, lockHolder, takeLock } from './daemon-lock.ts';
+import { LOCAL_AUTH_PATH, LocalAuth, safeTokenEqual } from './local-auth.ts';
 import { Readable, type Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import {
@@ -515,13 +516,14 @@ function sendJson(res: ServerResponse, status: number, body: unknown, headers: R
   res.end(text);
 }
 
-function sendHtml(res: ServerResponse, html: string, contentSecurityPolicy: string | null = null): void {
+function sendHtml(res: ServerResponse, html: string, contentSecurityPolicy: string | null = null, extraHeaders: Record<string, string> = {}): void {
   res
     .writeHead(200, {
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'X-Content-Type-Options': 'nosniff',
       ...(contentSecurityPolicy ? { 'Content-Security-Policy': contentSecurityPolicy } : {}),
+      ...extraHeaders,
     })
     .end(html);
 }
@@ -877,8 +879,12 @@ function turnKeysOf(session: SessionRef): Array<string | null> {
 export class Daemon extends EventEmitter<{ exit: [] }> {
   /** The listening port, once started. */
   port = 0;
-  /** Bearer token of the Library and Harness APIs and MCP. */
+  /** Bearer token of the Library and Harness APIs and MCP (owner-level). */
   readonly token = randomBytes(24).toString('base64url');
+  /** Lower-privilege bearer token for agent sessions; never grants person-only or owner-wake actions. */
+  readonly agentToken = randomBytes(24).toString('base64url');
+  /** Loopback browser session auth (`oa-local` HttpOnly cookie, single-use tickets and unlock codes). */
+  readonly localAuth = new LocalAuth();
   settings: OpenArtifactsSettings;
   private readonly ownerAccess: OwnerAccess;
   /** Only the authenticated HTTPS handlers mark requests. A header cannot opt a caller in. */
@@ -1267,7 +1273,18 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       commented: () => this.statistics.commented(),
     });
     this.servers = new TypeServers({ daemonUrl: () => this.origin, tokenFor: (typeId) => this.typeToken(typeId), version: VERSION, log, changed: () => this.harnesses?.embed.originsChanged() });
-    const browse = options.browse === undefined ? systemBrowse : options.browse;
+    const rawBrowse = options.browse === undefined ? systemBrowse : options.browse;
+    const browse = rawBrowse
+      ? (targetUrl: string): boolean => {
+          if (this.port && targetUrl.startsWith(this.origin)) {
+            const rest = targetUrl.slice(this.origin.length) || '/';
+            if (rest.startsWith('/') && !rest.startsWith(LOCAL_AUTH_PATH)) {
+              return rawBrowse(this.localAuth.ticketUrl(this.origin, rest));
+            }
+          }
+          return rawBrowse(targetUrl);
+        }
+      : null;
     this.browse = browse;
     this.link = new LinkHub({
       store: this.store,
@@ -1861,7 +1878,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       throw conflict(lockHolder(lock) ?? 0);
     }
     this.hosts = new Set([`127.0.0.1:${this.port}`, `localhost:${this.port}`, `[::1]:${this.port}`]);
-    const state: DaemonState = { url: this.origin, port: this.port, pid: process.pid, token: this.token, version: VERSION, startedAt: new Date().toISOString(), ...((host) => (host ? { host: host.digest } : {}))(embeddingHost()), ...((types) => (types ? { types } : {}))(packagedTypes()) };
+    const state: DaemonState = { url: this.origin, port: this.port, pid: process.pid, token: this.token, agentToken: this.agentToken, version: VERSION, startedAt: new Date().toISOString(), ...((host) => (host ? { host: host.digest } : {}))(embeddingHost()), ...((types) => (types ? { types } : {}))(packagedTypes()) };
     if (!this.workspaceFoldersOnly) await this.ownerAccess.restore();
     writeJson(files.daemon(), state, 0o600);
     this.timer = setInterval(() => this.tick(), 30_000);
@@ -2306,13 +2323,16 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   }
 
   /**
-   * A write from the home page or Shell (same origin, JSON) or a process with the token. An image for the Ask pane
+   * A write from an authenticated local browser session (same origin, JSON + `oa-local` HttpOnly cookie), the remote
+   * owner over HTTPS (`ownerRequests`), or a process with a daemon bearer token. An image for the Ask pane
    * (`artifacts.attach`) and a start form's file (`artifacts.source`) are their bytes (`application/octet-stream`), a
    * send form's picture (`send.upload`) its own image type: like JSON, types no cross-site form can send.
    */
   private writeAllowed(req: IncomingMessage, name?: string): boolean {
     if (this.hasToken(req)) return true;
-    if (!isLoopback(req.socket.remoteAddress) && !this.ownerRequests.has(req)) return false;
+    if (!this.ownerRequests.has(req) && !this.hasBrowserSession(req)) return false;
+    const site = req.headers['sec-fetch-site'];
+    if (site !== undefined && site !== 'same-origin' && site !== 'none') return false;
     const type = String(req.headers['content-type'] ?? '');
     const typeOk = type.startsWith('application/json') || ((name === LIBRARY_ROUTES.attach || name === LIBRARY_ROUTES.source) && type.startsWith('application/octet-stream')) ||
       (name === LIBRARY_ROUTES.sendUpload && /^(image\/(png|jpeg|webp|gif)|application\/octet-stream)\b/.test(type));
@@ -2502,18 +2522,50 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     };
     if (this.ownerRequests.has(req)) return `the owner over HTTPS, route ${route}`;
     if (!this.hasToken(req)) return `a page of this daemon in this computer's browser (the Shell), route ${route}`;
-    const agent = header('x-open-artifacts-agent');
+    const agent = header('x-open-artifacts-agent') || (this.hasAgentToken(req) ? 'agent-token' : '');
     const who = header('x-open-artifacts-client') === 'cli' ? 'the open-artifacts command line' : 'a process holding the daemon token that did not say what it is';
     return `${who}${agent ? ` inside the agent session ${agent}` : ''}, route ${route}`;
   }
 
+  /** True when the caller authenticated with the lower-privilege agent token or declared an agent session header. */
+  private isAgentCaller(req: IncomingMessage): boolean {
+    return this.hasAgentToken(req) || !!req.headers['x-open-artifacts-agent'];
+  }
+
+  /** True when the caller is authenticated as the human owner (HTTPS owner access, signed-in browser cookie, or owner bearer token without agent header). */
+  private isVerifiedOwner(req: IncomingMessage): boolean {
+    return this.ownerRequests.has(req) || this.hasBrowserSession(req) || (this.hasOwnerToken(req) && !req.headers['x-open-artifacts-agent']);
+  }
+
   /** Apply the same delegation as the CLI without dropping the session from audit messages. */
   private agentDenied(req: IncomingMessage, act: PersonAct, site?: string): boolean {
-    return !!req.headers['x-open-artifacts-agent'] && !agentMay(act, site, loadSettings(this.preset));
+    return this.isAgentCaller(req) && !agentMay(act, site, loadSettings(this.preset));
+  }
+
+  private bearerOf(req: IncomingMessage): string {
+    const auth = String(req.headers.authorization ?? '');
+    return auth.startsWith('Bearer ') ? auth.slice(7) : '';
+  }
+
+  private hasOwnerToken(req: IncomingMessage): boolean {
+    return safeTokenEqual(this.bearerOf(req), this.token);
+  }
+
+  private hasAgentToken(req: IncomingMessage): boolean {
+    return safeTokenEqual(this.bearerOf(req), this.agentToken);
   }
 
   private hasToken(req: IncomingMessage): boolean {
-    return String(req.headers.authorization ?? '') === `Bearer ${this.token}`;
+    return this.hasOwnerToken(req) || this.hasAgentToken(req);
+  }
+
+  private hasBrowserSession(req: IncomingMessage): boolean {
+    return this.localAuth.hasSession(req);
+  }
+
+  /** Cookie header (`oa-local=...`) for an authenticated local browser session (tests and local tooling). */
+  localBrowserCookie(): string {
+    return this.localAuth.cookiePair();
   }
 
   private async onRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -2537,6 +2589,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       const health: DaemonHealth = { openArtifacts: 1, version: VERSION, nodeChildren: nodeChildren() };
       // `openArtifact` too: a `harness-kit` from before the rename finds a running daemon by it.
       return sendJson(res, 200, withLegacyMarker(health));
+    }
+    if (p === LOCAL_AUTH_PATH && !this.ownerRequests.has(req)) {
+      return this.localAuth.handleAuth(req, res, url, (origin) => this.ownOrigin(origin, req), /^zh\b/i.test(langOf(req) ?? ''));
     }
     // A `media.create` call's one-time file addresses (an adapter whose files are not on this computer's disk).
     if (this.mediaLinks.handle(req, res, p)) return;
@@ -2578,7 +2633,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       }).end(req.method === 'HEAD' ? undefined : body);
       return;
     }
-    if (p === '/' || p === '/index.html') return this.homePage(req, res);
+    if (p === '/' || p === '/index.html') return this.homePage(req, res, url);
     // The old home page's address (a bookmark, a link from before): the library at `/` now.
     if (p === UI_PATHS.home || p === `${UI_PATHS.home}index.html`) {
       req.resume();
@@ -2587,7 +2642,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     }
     if (p.startsWith(UI_PATHS.shell)) return this.staticUnder(req, res, this.shellDir, p.slice(UI_PATHS.shell.length));
     // The library page at its own address is the home page: it too carries the chosen language.
-    if (p === LIBRARY_PATH || p === `${LIBRARY_PATH}index.html`) return this.homePage(req, res);
+    if (p === LIBRARY_PATH || p === `${LIBRARY_PATH}index.html`) return this.homePage(req, res, url);
     if (p.startsWith(UI_PATHS.home)) return this.staticUnder(req, res, this.homeDir, p.slice(UI_PATHS.home.length));
     const shell = /^\/a\/(art_[0-9a-z]+)\/?$/.exec(p);
     if (shell) return this.shellPage(req, res, shell[1]!, url);
@@ -2660,8 +2715,11 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   }
 
   /** `GET /`: the library page (the same as at `LIBRARY_PATH`), or a plain list when it is not built. */
-  private homePage(req: IncomingMessage, res: ServerResponse): void {
+  private homePage(req: IncomingMessage, res: ServerResponse, url: URL): void {
     req.resume();
+    if (!this.ownerRequests.has(req) && !this.hasBrowserSession(req) && !this.hasOwnerToken(req)) {
+      return this.localAuth.sendLoginPage(res, `${url.pathname}${url.search}`, /^zh\b/i.test(langOf(req) ?? ''));
+    }
     try {
       sendHtml(res, this.inChosenLanguage(readFileSync(join(this.homeDir, 'library', 'index.html'), 'utf8')));
       return;
@@ -2831,6 +2889,11 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
    */
   private async shellPage(req: IncomingMessage, res: ServerResponse, id: string, url: URL): Promise<void> {
     req.resume();
+    const viewTicket = url.searchParams.get(VIEW_TICKET_PARAM);
+    const validEmbedView = !!viewTicket && this.harnesses.embed.waits(viewTicket, id);
+    if (!this.ownerRequests.has(req) && !this.hasBrowserSession(req) && !this.hasOwnerToken(req) && !validEmbedView) {
+      return this.localAuth.sendLoginPage(res, `${url.pathname}${url.search}`, /^zh\b/i.test(langOf(req) ?? ''));
+    }
     const found = this.store.get(id);
     if (url.searchParams.get(WORK_HERE_PARAMS.work) === 'local' && !this.ownerRequests.has(req) && (!found || found.remote)) return this.workLocalPage(req, res, found, url);
     if (!found) {
@@ -2874,7 +2937,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       : record.restricted && type?.entry?.kind === 'server' && type.runtime !== 'frame'
         ? `frame-src ${this.ownerRequests.has(req) ? new URL(await this.ownerAccess.address(localTypeOrigin(type.id, String(this.port)))).origin : this.editorsByName ? localTypeOrigin(type.id, port) : 'http://127.0.0.1:*'}`
         : null;
-    sendHtml(res, this.inChosenLanguage(template ?? FALLBACK_SHELL).replace(BOOT_PLACEHOLDER, () => scriptJson(boot)), policy);
+    const authHeaders: Record<string, string> = validEmbedView && !this.hasBrowserSession(req) && !this.ownerRequests.has(req)
+      ? { 'Set-Cookie': this.localAuth.setCookieHeader() }
+      : {};
+    sendHtml(res, this.inChosenLanguage(template ?? FALLBACK_SHELL).replace(BOOT_PLACEHOLDER, () => scriptJson(boot)), policy, authHeaders);
   }
 
   // ---- library helpers ---------------------------------------------------------------------------------------------
@@ -3633,7 +3699,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // A template of the official marketplace that was not here yet adds one to its public count (statistics.ts).
         // `counted`: what the person was shown before they confirmed it, which an agent's session cannot say for them.
         if (name === R.typesInstall && !had && this.marketplaces.officialInstall(staged.marketplace)) {
-          const said = typeof body.counted === 'boolean' && !(body.counted && req.headers['x-open-artifacts-agent']) ? body.counted : undefined;
+          const said = typeof body.counted === 'boolean' && !(body.counted && this.isAgentCaller(req)) ? body.counted : undefined;
           this.statistics.installed(staged.marketplace!.slug, installed.version, said);
         }
         return sendJson(res, 200, installed);
@@ -3822,7 +3888,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       req.resume();
       throw new OpenArtifactsError('invalid_argument', `${name} is a ${get ? 'write (POST)' : 'read (GET)'}.`, { status: 405 });
     }
-    const agent = !!req.headers['x-open-artifacts-agent'];
+    const agent = this.isAgentCaller(req);
     const refusal =
       this.originRefusal(req, name) ??
       (!get && (name === R.statisticsSet ? this.agentDenied(req, 'config-set') : agent)
@@ -4787,7 +4853,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   private modelsRefusal(req: IncomingMessage, name: string): string | null {
     const from = this.originRefusal(req, name);
     if (from) return from;
-    if (!req.headers['x-open-artifacts-agent']) return null;
+    if (!this.isAgentCaller(req)) return null;
     const S = SAMPLE_LIBRARY_ROUTES;
     if (name === S.grantsAnswer) return "Allowing a page to use a model is for the person to decide: they answer in the dialog of the artifact's page.";
     if (name === S.grantsRevoke) return "Taking back or refusing a page's use of a model is for the person to decide: they change it in the AI models panel of the artifact's page" + (oursOnly(", or in the home page's settings") ?? '') + '.';
@@ -4932,7 +4998,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     const from = this.originRefusal(req, name);
     const refusal =
       from ??
-      (req.headers['x-open-artifacts-agent']
+      (this.isAgentCaller(req)
         ? name === M.mediaTest || name === M.mediaDescribe
           ? `Testing a media source runs it with its key. ${personStep('settings', 'test it', 'The person tests it in the model settings of the home page.')}`
           : name === M.mediaArtifact
@@ -5014,7 +5080,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     const theirs = (): string => personDecides('Sending an artifact there is', 'sharing', 'send it from the Export page of its Share panel or with open-artifacts send in their own terminal, or turn on “Let agents send here” on that page');
     // An agent gives a picture as a file, so this is only for one the person lets share.
     if (name === S.sendUpload && this.agentDenied(req, 'send')) return refuse(theirs());
-    const agent = !!req.headers['x-open-artifacts-agent'];
+    const agent = this.isAgentCaller(req);
     const permit = (target: SendTargetConfig): void => {
       if (agent && !agentMaySend(target, loadSettings(this.preset))) throw new SendFailure('not_granted', theirs());
     };
@@ -5246,7 +5312,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
 
   /** Who asks a folder route: a caller that says it runs inside an agent's session (`X-Open-Artifacts-Agent`), or the person. */
   private folderCaller(req: IncomingMessage): { agent: boolean } {
-    return { agent: !!req.headers['x-open-artifacts-agent'] };
+    return { agent: this.isAgentCaller(req) };
   }
 
   /**
@@ -5496,9 +5562,14 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     }
     // HEAD reads as GET does (node leaves the body out).
     const get = req.method === 'GET' || req.method === 'HEAD';
-    if (!get && !this.writeAllowed(req, name)) {
+    const selfAuthed = (get && name === SEND_LIBRARY_ROUTES.sendCallback) || name === LIBRARY_ROUTES.view;
+    if (!selfAuthed && !this.hasToken(req) && !this.hasBrowserSession(req) && !this.ownerRequests.has(req)) {
       req.resume();
-      return sendJson(res, 403, { code: 'not_granted', message: 'Writes come from this origin (JSON) or carry the daemon token.' });
+      return sendJson(res, 403, { code: 'not_granted', message: 'Authenticate with the daemon token or a signed-in browser session.' });
+    }
+    if (!get && !selfAuthed && !this.writeAllowed(req, name)) {
+      req.resume();
+      return sendJson(res, 403, { code: 'not_granted', message: 'Writes require a daemon token or an authenticated same-origin browser session (JSON).' });
     }
     if (get) req.resume();
     try {
@@ -5522,8 +5593,27 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           throw new OpenArtifactsError('not_granted', 'Use the local command line to manage owner access.');
         }
         const { action, options } = await readJsonBody<{ action: string; options: OwnerOptions }>(req);
-        if (action !== 'status' && this.agentDenied(req, 'owner-access')) throw new OpenArtifactsError('not_granted', 'Only the person manages owner access.');
+        if (action !== 'status' && (!this.hasOwnerToken(req) || this.agentDenied(req, 'owner-access'))) {
+          throw new OpenArtifactsError('not_granted', 'Only the person manages owner access.');
+        }
         return sendJson(res, 200, await this.ownerAccess.command(action, options));
+      }
+      case 'local.ticket': {
+        if (get || !this.hasOwnerToken(req) || this.isAgentCaller(req) || req.headers.origin !== undefined || this.ownerRequests.has(req)) {
+          req.resume();
+          throw new OpenArtifactsError('not_granted', 'Minting a local browser session ticket requires the owner daemon token.');
+        }
+        const body = await readJsonBody<{ next?: unknown }>(req);
+        const next = typeof body.next === 'string' ? body.next : '/';
+        const minted = this.localAuth.mintTicket(next);
+        return sendJson(res, 200, { ...minted, url: `${this.origin}${minted.path}` });
+      }
+      case 'local.code': {
+        if (get || !this.hasOwnerToken(req) || this.isAgentCaller(req) || req.headers.origin !== undefined || this.ownerRequests.has(req)) {
+          req.resume();
+          throw new OpenArtifactsError('not_granted', 'Generating a local sign-in code requires the owner daemon token.');
+        }
+        return sendJson(res, 200, this.localAuth.issueCode());
       }
       case R.artifacts: {
         const type = url.searchParams.get('type');
@@ -5599,7 +5689,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (get) throw new OpenArtifactsError('invalid_argument', `${name} is a POST.`, { status: 405 });
         const refusal =
           this.originRefusal(req, name) ??
-          (req.headers['x-open-artifacts-agent'] ? 'Restarting a type server is for the person to decide: they restart it from their own app or terminal.' : null);
+          (this.isAgentCaller(req) ? 'Restarting a type server is for the person to decide: they restart it from their own app or terminal.' : null);
         if (refusal) {
           req.resume();
           return sendJson(res, 403, { code: 'not_granted', message: refusal });
@@ -5740,7 +5830,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         }
         const refusal =
           this.originRefusal(req, name) ??
-          (req.headers['x-open-artifacts-agent'] ? 'Opening agents\' artifacts in Open Artifacts Desktop is for the person to decide: they turn it on or off in the app\'s settings.' : null);
+          (this.isAgentCaller(req) ? 'Opening agents\' artifacts in Open Artifacts Desktop is for the person to decide: they turn it on or off in the app\'s settings.' : null);
         if (refusal) {
           req.resume();
           return sendJson(res, 403, { code: 'not_granted', message: refusal });
@@ -5781,7 +5871,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const done = configSet(request as ConfigSetRequest);
         this.settings = loadSettings(this.preset);
         // Set to on in the person's own terminal is being told; by an agent they gave full access, it is not.
-        if (done.key === 'statistics') this.statistics.settingChanged(done.value === true && !req.headers['x-open-artifacts-agent'] ? 'terminal' : null);
+        if (done.key === 'statistics') this.statistics.settingChanged(done.value === true && !this.isAgentCaller(req) ? 'terminal' : null);
         if (done.key === 'templateAttribution') this.broadcast({ type: 'types/changed' });
         if (done.key === 'keyStorage') await this.keys.settle();
         this.log(`audit: ${done.value === null ? 'removed' : 'set'} ${done.key}${done.value === null ? '' : ` = ${JSON.stringify(done.value)}`} in ${done.file}${done.scope === 'local' ? ` (for ${done.project})` : ''}, asked by ${this.askedBy(req, name)}`);
@@ -6070,7 +6160,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // which artifact is theirs to decide: as types.enable, not from another origin, not from inside a session.
         const refusal =
           this.originRefusal(req, name) ??
-          (req.headers['x-open-artifacts-agent'] ? 'Handing an artifact to a session is for the person to decide: they pick the session in the Ask pane of its page.' : null);
+          (this.isAgentCaller(req) ? 'Handing an artifact to a session is for the person to decide: they pick the session in the Ask pane of its page.' : null);
         if (refusal) {
           req.resume();
           return sendJson(res, 403, { code: 'not_granted', message: refusal });
@@ -6149,7 +6239,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         // in <App>"). Theirs to decide, as artifacts.assign: not from another origin, not from inside a session.
         const refusal =
           this.originRefusal(req, name) ??
-          (req.headers['x-open-artifacts-agent'] ? 'Starting a session for an artifact is for the person to decide: they pick the app in the Ask pane of its page.' : null);
+          (this.isAgentCaller(req) ? 'Starting a session for an artifact is for the person to decide: they pick the app in the Ask pane of its page.' : null);
         if (refusal) {
           req.resume();
           return sendJson(res, 403, { code: 'not_granted', message: refusal });
@@ -6298,7 +6388,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (get) throw new OpenArtifactsError('invalid_argument', `${R.openSession} is a POST.`);
         const refusal =
           this.originRefusal(req, name) ??
-          (req.headers['x-open-artifacts-agent'] ? 'Opening an app is for the person to decide.' : null);
+          (this.isAgentCaller(req) ? 'Opening an app is for the person to decide.' : null);
         if (refusal) {
           req.resume();
           return sendJson(res, 403, { code: 'not_granted', message: refusal });
@@ -6343,7 +6433,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           return sendJson(res, 200, answer);
         }
         // The person's own choice: an agent's session reads it (Artifact list marks it) but does not make it.
-        if (req.headers['x-open-artifacts-agent']) {
+        if (this.isAgentCaller(req)) {
           throw new OpenArtifactsError('not_granted', 'Choosing a default design system is for the person: they use the menu of the design system in the library.', { status: 403 });
         }
         const body = await readJsonBody<DesignSystemDefaultRequest>(req);
@@ -6387,7 +6477,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const caller = this.folderCaller(req);
         if (body.follow !== undefined) this.folderShares.checkFollow(body.follow, { agent: this.agentDenied(req, 'folder-follow') });
         // A folder's design system is the person's choice, as their own default is: an agent's session reads it only.
-        if (body.designSystem !== undefined && req.headers['x-open-artifacts-agent']) {
+        if (body.designSystem !== undefined && this.isAgentCaller(req)) {
           throw new OpenArtifactsError('not_granted', "Choosing a folder's design system is for the person: they use the folder's menu in the library.", { status: 403 });
         }
         const record = this.folders.update(
@@ -6490,7 +6580,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (get) throw new OpenArtifactsError('invalid_argument', `${name} is a POST.`, { status: 405 });
         const refusal =
           this.originRefusal(req, name) ??
-          (req.headers['x-open-artifacts-agent'] ? 'Images for the Ask pane are the person\'s to add: they add them in the Ask pane of the artifact\'s page.' : null);
+          (this.isAgentCaller(req) ? 'Images for the Ask pane are the person\'s to add: they add them in the Ask pane of the artifact\'s page.' : null);
         if (refusal) {
           req.resume();
           return sendJson(res, 403, { code: 'not_granted', message: refusal });
@@ -6514,7 +6604,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         if (get) throw new OpenArtifactsError('invalid_argument', `${name} is a POST.`, { status: 405 });
         const refusal =
           this.originRefusal(req, name) ??
-          (req.headers['x-open-artifacts-agent'] ? "The start form's files are the person's to add: they add them on the form." : null);
+          (this.isAgentCaller(req) ? "The start form's files are the person's to add: they add them on the form." : null);
         if (refusal) {
           req.resume();
           return sendJson(res, 403, { code: 'not_granted', message: refusal });
@@ -6536,6 +6626,12 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         return sendJson(res, 200, kept);
       }
       case R.ask: {
+        const refusal = this.originRefusal(req, name) ??
+          (!this.isVerifiedOwner(req) ? 'Sending a request to an artifact\u2019s agent is for the person to do from the page or their own terminal.' : null);
+        if (refusal) {
+          req.resume();
+          return sendJson(res, 403, { code: 'not_granted', message: refusal });
+        }
         const body = await readJsonBody<AskRequest & { url: string }>(req);
         const record = this.store.require(body.id ?? body.url);
         const text = askRequestText(body.text);
@@ -7125,6 +7221,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       this.frameIdOf(req.headers.host) !== null ||
       !isLoopback(req.socket.remoteAddress) ||
       req.headers.origin === undefined ||
+      !this.originOk(req) ||
       (site !== undefined && site !== 'same-origin')
     ) {
       socket.end('HTTP/1.1 403 Forbidden\r\n\r\n');

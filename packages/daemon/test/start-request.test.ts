@@ -107,7 +107,7 @@ before(async () => {
 after(() => daemon.close());
 
 /** A JSON POST from the daemon's own page (same origin), as the home page sends; or with other headers. */
-async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url }): Promise<{ status: number; body: T }> {
+async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url, cookie: daemon.localBrowserCookie() }): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}`, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body) });
   return { status: response.status, body: (await response.json()) as T };
 }
@@ -115,7 +115,7 @@ async function post<T>(name: string, body: unknown, headers: Record<string, stri
 type SourceAnswer = StartFileResult & { code?: string; message?: string };
 
 /** A start form's file, as the home page sends it: its bytes, from the daemon's own page. */
-async function source(id: string, name: string, bytes: Uint8Array | string, headers: Record<string, string> = { origin: state.url }): Promise<{ status: number; body: SourceAnswer }> {
+async function source(id: string, name: string, bytes: Uint8Array | string, headers: Record<string, string> = { origin: state.url, cookie: daemon.localBrowserCookie() }): Promise<{ status: number; body: SourceAnswer }> {
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.source?id=${id}&name=${encodeURIComponent(name)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream', ...headers },
@@ -124,7 +124,7 @@ async function source(id: string, name: string, bytes: Uint8Array | string, head
   return { status: response.status, body: (await response.json()) as SourceAnswer };
 }
 
-const boot = async (id: string): Promise<ShellBoot> => (await (await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}`)).json()) as ShellBoot;
+const boot = async (id: string): Promise<ShellBoot> => (await (await fetch(`${state.url}/api/open-artifacts.artifacts.boot?id=${id}`, { headers: { cookie: daemon.localBrowserCookie() } })).json()) as ShellBoot;
 const unownedOf = (id: string): InboxMessage[] => daemon.inbox.peek(UNOWNED_KEY).filter((m) => m.artifactId === id);
 const stateOf = (artifact: string, request: string) => daemon.requests.of(artifact).find((r) => r.id === request)?.state;
 
@@ -246,7 +246,7 @@ describe('the first request', () => {
     // Too large: refused by its length before it is read.
     const big = await fetch(`${state.url}/api/open-artifacts.artifacts.source?id=${made.id}&name=big.bin`, {
       method: 'POST',
-      headers: { 'content-type': 'application/octet-stream', origin: state.url },
+      headers: { 'content-type': 'application/octet-stream', origin: state.url, cookie: daemon.localBrowserCookie() },
       body: Buffer.alloc(START_FILE_LIMITS.bytes + 1),
     });
     assert.equal(big.status, 413);

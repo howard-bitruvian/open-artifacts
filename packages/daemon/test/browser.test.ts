@@ -1,4 +1,4 @@
-import { tempDir } from './helpers.ts';
+import { tempDir, unwrapLocalAuthUrl } from './helpers.ts';
 
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -31,7 +31,7 @@ test('browser: open shows the page in the browser for a plugin harness, and nowh
   const opened = (await daemon.tools.call('Artifact', { action: 'open', url: made.url, panel: 'share' }, plugin)) as Record<string, any>;
   assert.equal(opened.opened, true);
   assert.equal(opened.opened_in, 'browser');
-  assert.equal(browsed.at(-1), opened.view_url);
+  assert.equal(unwrapLocalAuthUrl(browsed.at(-1)!), opened.view_url);
   assert.match(String(opened.view_url), /\/a\/art_.*\?panel=share$/);
   boardView = made.view_url;
 
@@ -55,7 +55,7 @@ test('browser: a page never opens in the computer\'s browser by itself; the agen
   writeFileSync(join(made.root, 'board.json'), '{}');
   await new Promise((done) => setTimeout(done, 3000)); // longer than the daemon's poll and settle for a first write
   assert.equal(browsed.length, count);
-  assert.equal(browsed.filter((u) => u.startsWith(boardView)).length, 1);
+  assert.equal(browsed.filter((u) => unwrapLocalAuthUrl(u).startsWith(boardView)).length, 1);
 });
 
 test('browser: an openEarly type (motion) tells the agent to show the page right after the first playable batch', async () => {
@@ -100,7 +100,7 @@ test('browser: a card opens its artifact at the page shown where its host drops 
   const count = browsed.length;
   assert.deepEqual((await card({ open: '#page-p2' })).structuredContent, { opened: true });
   assert.deepEqual((await card({ open: '' })).structuredContent, { opened: true });
-  assert.deepEqual(browsed.slice(count), [`${made.view_url}#page-p2`, made.view_url]);
+  assert.deepEqual(browsed.slice(count).map(unwrapLocalAuthUrl), [`${made.view_url}#page-p2`, made.view_url]);
   for (const open of ['#a&calc', '#a b', '/a/other', '?panel=share', '#"x"', '#a\nb', true]) assert.equal((await card({ open })).isError, true, String(open));
   assert.equal(browsed.length, count + 2);
 });

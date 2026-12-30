@@ -178,7 +178,7 @@ const session = (name: string, harness = 'ledger-app'): SessionRef => ({ harness
 async function ask(id: string, text: string, userText?: string): Promise<{ via: string; id: string }> {
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify({ id, text, userText }),
   });
   assert.equal(response.status, 200);

@@ -33,13 +33,13 @@ after(() => daemon.close());
 
 test('/ and /index.html are the library page, as at LIBRARY_PATH', async () => {
   for (const path of ['/', '/index.html', LIBRARY_PATH]) {
-    const res = await fetch(`${state.url}${path}`);
+    const res = await fetch(`${state.url}${path}`, { headers: { cookie: daemon.localBrowserCookie() } });
     assert.equal(res.status, 200, path);
     assert.match(res.headers.get('content-type') ?? '', /^text\/html/, path);
     assert.equal(await res.text(), LIBRARY, path);
   }
   // Never kept: the next load after an update is the new page.
-  assert.equal((await fetch(`${state.url}/`)).headers.get('cache-control'), 'no-store');
+  assert.equal((await fetch(`${state.url}/`, { headers: { cookie: daemon.localBrowserCookie() } })).headers.get('cache-control'), 'no-store');
 });
 
 test("the old home page's address redirects to / with its query", async () => {
@@ -60,14 +60,14 @@ test('the rest of the home build is served as before', async () => {
   const asset = await fetch(`${state.url}/_open-artifacts/home/assets/library-x.js`);
   assert.equal(asset.status, 200);
   assert.equal(await asset.text(), 'export {};');
-  assert.equal((await fetch(`${state.url}/_open-artifacts/home/library/index.html`)).status, 200);
+  assert.equal((await fetch(`${state.url}/_open-artifacts/home/library/index.html`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 200);
   assert.equal((await fetch(`${state.url}/_open-artifacts/home/missing.js`)).status, 404);
 });
 
 test('without a built library page, / is the plain list', async () => {
   rmSync(join(homeDir, 'library'), { recursive: true });
   try {
-    const res = await fetch(`${state.url}/`);
+    const res = await fetch(`${state.url}/`, { headers: { cookie: daemon.localBrowserCookie() } });
     assert.equal(res.status, 200);
     const html = await res.text();
     assert.match(html, /<h1>Open Artifacts<\/h1>/);

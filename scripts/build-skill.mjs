@@ -122,12 +122,16 @@ function main() {
   // One type server for every type, not a copy in each (scripts/vendor-types.mjs).
   vendorTypes({ repo, vendor, types: TYPES, warn, log });
   // The plugins' own files, the same as dist/plugins/ has them, for the `agents` command to assemble plugins from.
-  writeAgentPlugins({ repo, vendor });
-  // The plugin `agents install minimax` copies as it is: MiniMax Code loads it only within its limits.
-  const problems = miniMaxPluginProblems(join(vendor, 'agent-plugins', 'minimax'));
-  if (problems.length) throw new Error(`open-artifacts skill build: vendor/agent-plugins/minimax is not a plugin MiniMax Code loads:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
-  log('vendor/agent-plugins/');
-  assertSkillVendorComplete(skill, { repo, types: TYPES, label: 'open-artifacts skill build' });
+  if (!process.argv.includes('--no-agent-plugins')) {
+    writeAgentPlugins({ repo, vendor });
+    // The plugin `agents install minimax` copies as it is: MiniMax Code loads it only within its limits.
+    const problems = miniMaxPluginProblems(join(vendor, 'agent-plugins', 'minimax'));
+    if (problems.length) throw new Error(`open-artifacts skill build: vendor/agent-plugins/minimax is not a plugin MiniMax Code loads:\n${problems.map((p) => `  - ${p}`).join('\n')}`);
+    log('vendor/agent-plugins/');
+    assertSkillVendorComplete(skill, { repo, types: TYPES, label: 'open-artifacts skill build' });
+  } else {
+    log('skipped vendor/agent-plugins/ (--no-agent-plugins)');
+  }
   log('vendor/');
   const i = process.argv.indexOf('--out');
   if (i > 0) {

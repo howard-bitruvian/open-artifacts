@@ -46,7 +46,7 @@ const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 const GIF = Buffer.from('R0lGODlhAQABAAAAACw=', 'base64');
 
 /** An image sent as the Shell sends it: its bytes, from the daemon's own page. */
-async function attach(id: string, name: string, bytes: Uint8Array, headers: Record<string, string> = { origin: state.url }) {
+async function attach(id: string, name: string, bytes: Uint8Array, headers: Record<string, string> = { origin: state.url, cookie: daemon.localBrowserCookie() }) {
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.attach?id=${encodeURIComponent(id)}&name=${encodeURIComponent(name)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/octet-stream', ...headers },
@@ -58,7 +58,7 @@ async function attach(id: string, name: string, bytes: Uint8Array, headers: Reco
 async function ask(body: Record<string, unknown>) {
   const response = await fetch(`${state.url}/api/open-artifacts.artifacts.ask`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', origin: state.url },
+    headers: { 'content-type': 'application/json', origin: state.url, cookie: daemon.localBrowserCookie() },
     body: JSON.stringify(body),
   });
   return { status: response.status, body: (await response.json()) as { via?: string; code?: string; message?: string } };
@@ -97,7 +97,7 @@ test('an image is kept in the agent channel; the message names it, and the agent
   // Sent: kept from now on, however long the message waits.
   assert.ok(existsSync(join(record.root, '_agent', 'attachments', kept.body.attachment, '.sent')));
   // The pages' record of the message names the images, never where they are kept.
-  const detail = (await (await fetch(`${state.url}/api/open-artifacts.artifact?id=${record.id}`, { headers: { origin: state.url } })).json()) as ArtifactDetail;
+  const detail = (await (await fetch(`${state.url}/api/open-artifacts.artifact?id=${record.id}`, { headers: { origin: state.url, cookie: daemon.localBrowserCookie() } })).json()) as ArtifactDetail;
   const listed = detail.requests?.find((r) => r.text === 'Match this layout');
   assert.deepEqual(listed?.images, ['Screen shot 1.PNG', 'loop.gif']);
   assert.ok(!JSON.stringify(detail.requests).includes('_agent'), 'no path in what pages read');

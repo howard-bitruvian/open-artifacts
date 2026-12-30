@@ -162,7 +162,7 @@ test('types list, Library types and quickstart say remote and origin', async () 
   assert.equal(byId.get('neartype')?.remote, false);
   assert.equal(byId.get('neartype')?.origin, undefined);
 
-  const library = (await (await fetch(`${state.url}/api/open-artifacts.types`)).json()) as TypesResponse;
+  const library = (await (await fetch(`${state.url}/api/open-artifacts.types`, { headers: { cookie: daemon.localBrowserCookie() } })).json()) as TypesResponse;
   const view = library.types.find((t) => t.id === 'webtype')!;
   assert.equal(view.remote, true);
   assert.equal(view.origin, 'https://types.example.com');
@@ -284,7 +284,7 @@ test('a remote type that redirects is never followed: a POST action and the arch
   assert.ok(went.error!.message.includes(`http://0.0.0.0:${port}/b/__open-artifacts/actions/go answered with a redirect (307)`), went.error!.message);
   assert.ok(!went.error!.message.includes(String(trapPort)), 'the target is not named');
 
-  const zip = await fetch(`${state.url}/api/open-artifacts.artifact.archive?id=${id}`, { headers: { origin: state.url } });
+  const zip = await fetch(`${state.url}/api/open-artifacts.artifact.archive?id=${id}`, { headers: { origin: state.url, cookie: daemon.localBrowserCookie() } });
   const said = (await zip.json()) as { code?: string; message?: string };
   assert.equal(said.code, 'server_failed', JSON.stringify(said));
   assert.ok(said.message?.includes(`http://0.0.0.0:${port}/b/__open-artifacts/archive answered with a redirect (307)`), said.message);
@@ -305,8 +305,8 @@ test('no credentials reach a remote type: no Authorization header, no daemon tok
   const id = artifactIdOf(String(made.url))!;
   await call('Artifact', { action: 'call', url: made.url, name: 'stamp', args: { text: 'x' } }, who);
   await call('ArtifactData', { action: 'list', url: made.url, collection: 'things' }, who);
-  await fetch(`${state.url}/api/open-artifacts.artifact.share?id=${id}`, { headers: { origin: state.url } });
-  await fetch(`${state.url}/api/open-artifacts.artifact.archive?id=${id}`, { headers: { origin: state.url } });
+  await fetch(`${state.url}/api/open-artifacts.artifact.share?id=${id}`, { headers: { origin: state.url, cookie: daemon.localBrowserCookie() } });
+  await fetch(`${state.url}/api/open-artifacts.artifact.archive?id=${id}`, { headers: { origin: state.url, cookie: daemon.localBrowserCookie() } });
   const seen = new Set(got.map((r) => r.path.replace(/^\/[a-z]\//, '/')));
   for (const route of ['/__open-artifacts/open', '/__open-artifacts/actions', '/__open-artifacts/actions/stamp', '/__open-artifacts/actions/open-artifacts.db.read', '/__open-artifacts/share', '/__open-artifacts/archive']) {
     assert.ok(seen.has(route), `${route} was called (${[...seen].join(', ')})`);

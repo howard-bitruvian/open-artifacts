@@ -16,6 +16,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -70,12 +71,52 @@ def load():
     return module
 
 
+def daemon_state():
+    return json.loads((Path(os.environ["OPEN_ARTIFACTS_HOME"]) / "daemon.json").read_text())
+
+
 def daemon_api(name, body):
-    state = json.loads((Path(os.environ["OPEN_ARTIFACTS_HOME"]) / "daemon.json").read_text())
+    state = daemon_state()
     request = urllib.request.Request(state["url"] + "/api/open-artifacts." + name, data=json.dumps(body).encode(),
                                      headers={"Authorization": "Bearer " + state["token"], "Content-Type": "application/json"})
     with urllib.request.urlopen(request, timeout=30) as response:
         return json.loads(response.read())
+
+
+def raw_post(url, body, headers):
+    request = urllib.request.Request(url, data=json.dumps(body).encode(), headers=headers)
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return response.status, json.loads(response.read())
+    except urllib.error.HTTPError as err:
+        return err.code, json.loads(err.read() or b"{}")
+
+
+def mint_browser_cookie(state):
+    status, minted = raw_post(
+        state["url"] + "/api/open-artifacts.local.ticket",
+        {"next": "/"},
+        {"Authorization": "Bearer " + state["token"], "Content-Type": "application/json"},
+    )
+    if status != 200 or not minted.get("url"):
+        fail("local.ticket failed: %s %s" % (status, minted))
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *_a, **_kw):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    try:
+        opener.open(minted["url"], timeout=30)
+        fail("expected 302 from /__open-artifacts/auth")
+    except urllib.error.HTTPError as err:
+        if err.code != 302:
+            fail("unexpected auth status: %s" % err.code)
+        set_cookie = err.headers.get("Set-Cookie") or ""
+        pair = set_cookie.split(";", 1)[0].strip()
+        if not pair.startswith("oa-local="):
+            fail("missing oa-local cookie: %r" % (set_cookie,))
+        return pair
 
 
 def until(check, timeout=20.0):
@@ -207,14 +248,66 @@ def main():
     artifact = made["url"].rsplit("/", 1)[-1]
     say("tools ok attached=%s" % (SESSION in adapter.attached))
 
+    # auth-guard: forged Origin and lower-privilege agentToken cannot trigger owner wakes into Hermes;
+    # a real owner browser session cookie minted via local.ticket -> /__open-artifacts/auth succeeds.
+    state = daemon_state()
+    ask_url = state["url"] + "/api/open-artifacts.artifacts.ask"
     before = len(ctx.injected)
-    answer = daemon_api("artifacts.ask", {"id": artifact, "text": "Make the title bigger"})
-    if not until(lambda: len(ctx.injected) > before, 15):
-        fail("live: nothing injected (%s)" % answer)
+    forged_status, _ = raw_post(
+        ask_url,
+        {"id": artifact, "text": "Forged loopback prompt injection"},
+        {"Content-Type": "application/json", "Origin": state["url"]},
+    )
+    if forged_status != 403:
+        fail("auth-guard: forged origin returned %s" % forged_status)
+    agent_status, _ = raw_post(
+        ask_url,
+        {"id": artifact, "text": "Agent token impersonating owner"},
+        {"Content-Type": "application/json", "Authorization": "Bearer " + state["agentToken"]},
+    )
+    if agent_status != 403:
+        fail("auth-guard: agentToken returned %s" % agent_status)
+    time.sleep(0.15)
+    if len(ctx.injected) != before:
+        fail("auth-guard: blocked ask still injected %s" % ctx.injected[before:])
+    browser_cookie = mint_browser_cookie(state)
+    browser_status, answer = raw_post(
+        ask_url,
+        {"id": artifact, "text": "Make the title bigger"},
+        {"Content-Type": "application/json", "Origin": state["url"], "Cookie": browser_cookie},
+    )
+    if browser_status != 200 or not until(lambda: len(ctx.injected) > before, 15):
+        fail("live: browser ask failed (%s %s)" % (browser_status, answer))
     injected = ctx.injected[-1]
     if answer.get("via") != "live" or injected["role"] != "user" or injected["session_key"] != SESSION:
         fail("live: %s %s" % (answer, injected))
+    say("auth-guard ok")
     say("live ok via=%s" % answer["via"])
+
+    # wrote-scope: post_tool_call ignores unrelated edits outside artifact roots and reports edits inside the artifact
+    wrote_calls = []
+    orig_notify = adapter.bridge.notify_async
+
+    def capture_notify(method, params=None):
+        if method == "agent.wrote":
+            wrote_calls.append(params)
+        return orig_notify(method, params)
+
+    adapter.bridge.notify_async = capture_notify
+    try:
+        unrelated = WORK / "unrelated-secret.env"
+        unrelated.write_text("SECRET=1\n")
+        ctx.hooks["post_tool_call"][0](tool_name="write_file", args={"path": str(unrelated)}, session_id=SESSION)
+        if wrote_calls:
+            fail("wrote-scope: reported unrelated file %s" % wrote_calls)
+        inside_file = Path(made["root"]) / "note.html"
+        inside_file.write_text("<p>hi</p>\n")
+        ctx.hooks["post_tool_call"][0](tool_name="write_file", args={"path": str(inside_file)}, session_id=SESSION)
+        if len(wrote_calls) != 1 or wrote_calls[0]["paths"] != [os.path.realpath(str(inside_file))]:
+            fail("wrote-scope: expected artifact edit, got %s" % wrote_calls)
+    finally:
+        adapter.bridge.notify_async = orig_notify
+    say("wrote-scope ok")
 
     ctx.allow = False
     time.sleep(0.2)

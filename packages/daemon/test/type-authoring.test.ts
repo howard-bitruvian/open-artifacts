@@ -514,7 +514,7 @@ ${o.notes === false ? '' : '<script type="text/plain" id="notes-for-claude">\nKe
   });
 
   test('with a path, the route needs the token: the home page (same origin, no token) is refused', async () => {
-    const own = { Origin: `http://127.0.0.1:${daemon.port}`, 'Sec-Fetch-Site': 'same-origin' };
+    const own = { Origin: `http://127.0.0.1:${daemon.port}`, 'Sec-Fetch-Site': 'same-origin', Cookie: daemon.localBrowserCookie() };
     const res = await post(R.typesFrom, { path: savedFolder(), id: 'saved-from-home' }, own);
     assert.equal(res.status, 403, JSON.stringify(res.body));
     assert.equal(existsSync(join(userTypes, 'saved-from-home')), false);
@@ -646,7 +646,7 @@ describe('who may call the types routes', () => {
   });
 
   test("the daemon's own page may call them (same origin, JSON)", async () => {
-    const own = { Origin: `http://127.0.0.1:${daemon.port}`, 'Sec-Fetch-Site': 'same-origin' };
+    const own = { Origin: `http://127.0.0.1:${daemon.port}`, 'Sec-Fetch-Site': 'same-origin', Cookie: daemon.localBrowserCookie() };
     const off = await post(R.typesDisable, { id: 'notes' }, own);
     assert.equal(off.status, 200, JSON.stringify(off.body));
     const on = await post(R.typesEnable, { id: 'notes' }, { ...own, Origin: `http://localhost:${daemon.port}`, Host: `localhost:${daemon.port}` });
@@ -695,10 +695,10 @@ test('type.icon is a Library read, not the Type API', async () => {
   writeFileSync(join(dir, 'artifact-type.json'), JSON.stringify({ name: 'With icon', skill: false }));
   writeFileSync(join(dir, 'index.html'), '<script>\n// artifact.json\nvar key = "with-icon";\n// end\n</script>');
   writeFileSync(join(dir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
-  const res = await fetch(`${state.url}/api/open-artifacts.type.icon?id=with-icon`);
+  const res = await fetch(`${state.url}/api/open-artifacts.type.icon?id=with-icon`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(res.status, 200);
   assert.match(await res.text(), /<svg/);
-  assert.equal((await fetch(`${state.url}/api/open-artifacts.type.icon?id=no-such-type`)).status, 404);
+  assert.equal((await fetch(`${state.url}/api/open-artifacts.type.icon?id=no-such-type`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 404);
   // The rest of type.* is still the Type API.
   assert.equal((await fetch(`${state.url}/api/open-artifacts.type.artifact?id=x`)).status, 401);
 });

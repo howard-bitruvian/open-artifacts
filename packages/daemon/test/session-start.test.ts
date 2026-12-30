@@ -46,7 +46,7 @@ before(async () => {
 after(() => daemon.close());
 
 /** A JSON POST from the daemon's own page (same origin), as the Shell sends; or with other headers. */
-async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url }): Promise<{ status: number; body: T }> {
+async function post<T>(name: string, body: unknown, headers: Record<string, string> = { origin: state.url, cookie: daemon.localBrowserCookie() }): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...headers },
@@ -64,7 +64,7 @@ async function made(title: string): Promise<ArtifactView> {
 }
 
 /** A read of the Library API, as the daemon's own page makes it (no `Origin`); or with other headers. */
-async function get<T>(name: string, query = '', headers: Record<string, string> = {}): Promise<{ status: number; body: T }> {
+async function get<T>(name: string, query = '', headers: Record<string, string> = { cookie: daemon.localBrowserCookie() }): Promise<{ status: number; body: T }> {
   const response = await fetch(`${state.url}/api/open-artifacts.${name}${query}`, { headers });
   return { status: response.status, body: (await response.json()) as T };
 }
@@ -186,7 +186,7 @@ test('artifacts.start: the images the person attached are named after their word
   try {
     const shot = await made('With an image');
     const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
-    const sent = await fetch(`${state.url}/api/open-artifacts.artifacts.attach?id=${shot.id}&name=ref.png`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', origin: state.url }, body: png });
+    const sent = await fetch(`${state.url}/api/open-artifacts.artifacts.attach?id=${shot.id}&name=ref.png`, { method: 'POST', headers: { 'content-type': 'application/octet-stream', origin: state.url, cookie: daemon.localBrowserCookie() }, body: png });
     assert.equal(sent.status, 200, await sent.clone().text());
     const kept = (await sent.json()) as AskAttachmentResult;
     const out = await post<StartSessionResult>('artifacts.start', { id: shot.id, adapter: app.id, text: 'Like this one', attachments: [kept.attachment] });

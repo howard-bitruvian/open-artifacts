@@ -155,10 +155,10 @@ test('a page that names its thumbnail: served (light and dark) in place of a cap
   assert.ok(view.thumbnail);
   assert.equal(new URL(view.thumbnail, state.url).searchParams.get('v'), view.contentAt, 'current: the library takes no picture of it');
   assert.equal(view.thumbnailDark, true);
-  const light = await fetch(`${state.url}${view.thumbnail}`);
+  const light = await fetch(`${state.url}${view.thumbnail}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(light.headers.get('content-type'), 'image/png');
   assert.deepEqual(Buffer.from(await light.arrayBuffer()), png);
-  const dark = await fetch(`${state.url}${view.thumbnail}&scheme=dark`);
+  const dark = await fetch(`${state.url}${view.thumbnail}&scheme=dark`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(dark.headers.get('content-type'), 'image/jpeg');
   assert.deepEqual(Buffer.from(await dark.arrayBuffer()), jpeg);
   assert.deepEqual(Buffer.from(daemon['thumbnails'].sharePreview(record)!), png, 'a share carries it too');
@@ -171,7 +171,7 @@ test('a page that names its thumbnail: served (light and dark) in place of a cap
   });
   const picked = (await pick.json()) as { thumbnail: string; thumbnailDark?: boolean };
   assert.equal(picked.thumbnailDark, undefined);
-  assert.deepEqual(Buffer.from(await (await fetch(`${state.url}${picked.thumbnail}&scheme=dark`)).arrayBuffer()), chosen, 'the person\'s choice wins');
+  assert.deepEqual(Buffer.from(await (await fetch(`${state.url}${picked.thumbnail}&scheme=dark`, { headers: { cookie: daemon.localBrowserCookie() } })).arrayBuffer()), chosen, 'the person\'s choice wins');
 });
 
 test('a thumbnail link outside the folder, of another kind, or too large is not used', async () => {

@@ -140,7 +140,7 @@ describe('a type of a project not trusted yet', () => {
     assert.equal(sp.headers['content-security-policy'], installedTypeCsp(NETWORK));
     const boot = JSON.parse((await call('GET', daemon.port, `/api/open-artifacts.${R.boot}?id=${artifactIdOf(staticUrl)}`, { headers: token() })).text) as { sandbox?: string };
     assert.equal(boot.sandbox, RESTRICTED_FRAME_SANDBOX);
-    const shell = await call('GET', daemon.port, `/a/${artifactIdOf(staticUrl)}`);
+    const shell = await call('GET', daemon.port, `/a/${artifactIdOf(staticUrl)}`, { headers: { Cookie: daemon.localBrowserCookie() } });
     assert.equal(shell.headers['content-security-policy'], `frame-src http://*.frame.localhost:${daemon.port}`);
   });
 
@@ -195,7 +195,7 @@ describe('a type of a project not trusted yet', () => {
     assert.equal(sp.headers['content-security-policy'], undefined);
     const boot = JSON.parse((await call('GET', daemon.port, `/api/open-artifacts.${R.boot}?id=${artifactIdOf(staticUrl)}`, { headers: token() })).text) as { sandbox?: string };
     assert.equal(boot.sandbox, undefined);
-    assert.equal((await call('GET', daemon.port, `/a/${artifactIdOf(staticUrl)}`)).headers['content-security-policy'], undefined);
+    assert.equal((await call('GET', daemon.port, `/a/${artifactIdOf(staticUrl)}`, { headers: { Cookie: daemon.localBrowserCookie() } })).headers['content-security-policy'], undefined);
     const check = await api<TypeCheckResult>(state, R.typesCheck, { id: 'pf', workspace: project });
     assert.equal(check.warnings.some((w) => w.code === 'untrusted_restricted'), false);
     const pu = await listed('pu');

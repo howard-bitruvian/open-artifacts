@@ -585,7 +585,7 @@ test('MCP bridge: refreshes daemon token on 401 after a daemon restart', async (
 
 test('GET /a/<id> injects the boot object into the Shell', async () => {
   const id = await createDesign('</script><b>x</b>', 'boot-1');
-  const response = await fetch(`${state.url}/a/${id}`);
+  const response = await fetch(`${state.url}/a/${id}`, { headers: { cookie: daemon.localBrowserCookie() } });
   assert.equal(response.status, 200);
   const html = await response.text();
   assert.ok(!html.includes(BOOT_PLACEHOLDER));
@@ -605,7 +605,7 @@ test('GET /a/<id> injects the boot object into the Shell', async () => {
   // An agent whose Open Artifacts uses another home (a development app's own) stops rather than adopt the folder.
   assert.ok(String(boot.prompt).endsWith(TAKE_OVER_OTHER_HOME), String(boot.prompt));
   assert.equal(boot.agentName, 'Agent');
-  assert.equal((await fetch(`${state.url}/a/art_nothere`)).status, 404);
+  assert.equal((await fetch(`${state.url}/a/art_nothere`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 404);
   assert.equal((await fetch(`${state.url}/_open-artifacts/shell/../daemon.json`)).status, 404);
   assert.equal((await fetch(`${state.url}/_open-artifacts/shell/index.html`)).status, 200);
 });

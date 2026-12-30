@@ -254,7 +254,7 @@ test('no Shell shows the artifact: the call waits, and its stream carries the Sh
 
 test('a Shell shows the artifact: no ask line, and "Don\'t allow" holds for every view of the artifact until its permission changes', async () => {
   const id = artifact();
-  assert.equal((await fetch(`${state.url}/a/${id}`)).status, 200);
+  assert.equal((await fetch(`${state.url}/a/${id}`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 200);
   const call = await sample(id, { view: 'view-a' });
   const asked = await until(() => asksOf(id)[0]);
   await call.next('wait');
