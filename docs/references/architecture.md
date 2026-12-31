@@ -970,9 +970,10 @@ when its controller is released, another replaces it or the page reloads.
   `sample.cancel` to a host that declared `caps.sample` and passes its `sample.delta` on. `doctor --harness` reports
   the way (`harness-generate` check) without running a model; conformance checks a profile that declares
   `caps.sample` lists `sample.create`.
-- **Keys** (`secret-store.ts`, `key-keeper.ts`): the keys in `models.json` and `send.json` are in the operating system's
-  key store (`security`, `secret-tool`, DPAPI through PowerShell; a secret goes in on standard input, each run has a time
-  limit), the file having a reference in the same field (`oskey:<id>#<last four>`, `dpapi:<ciphertext>#<last four>`;
+- **Keys** (`secret-store.ts`, `key-keeper.ts`): the keys in `models.json` and `send.json`, and the OAuth sign-in tokens
+  in `send-tokens.json`, are in the operating system's key store (`security`, `secret-tool`, DPAPI through PowerShell; a
+  secret goes in on standard input, each run has a time limit), the file having a reference in the same field
+  (`oskey:<id>#<last four>`, `dpapi:<ciphertext>#<last four>`, or `oskey:<id>` without a suffix hint for `send-tokens.json`;
   `packages/protocol/src/key-storage.ts`), or in the file itself (`keyStorage`, `file` by default outside the shared
   home). `KeyKeeper.change` puts and reads back new keys before the file is written; `settle` moves what is there at the
   start and when the setting changes; `key-store.json` lists the ids of this home, so one no file names is swept. A
@@ -1214,7 +1215,9 @@ when its controller is released, another replaces it or the page reloads.
     describes them) and `send/command.ts`, a program of the person's ([protocol](../integrating/send-program.md)), run by
     `runProgram` (`media/command.ts`) as a media source's program is, with its key in `OPEN_ARTIFACTS_SEND_KEY`.
   - `send.json` (`send/config.ts`: a secret left out of a change is kept unless a setting with `binds` or the command
-    changed), `send-tokens.json` (`send/tokens.ts`: one refresh at a time, new tokens on disk before they are used) and
+    changed), `send-tokens.json` (`send/tokens.ts`: OAuth tokens sealed via `KeyKeeper` when `keyStorage === 'system'`,
+    falling back to mode `0600` JSON when `keyStorage === 'file'` or the key store is unavailable; one refresh at a time,
+    new tokens persisted before they are used) and
     `send/<artifact id>.json` (`send/records.ts`) are in the home folder, mode `0600`. Records outlive a move to the trash.
     They go with their target, and at the daemon's start when the artifact is in neither place (`prune`).
     `SendScrubber` (`send/scrub.ts`) takes the keys and tokens out of answers, events and the log.

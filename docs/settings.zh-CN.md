@@ -143,7 +143,7 @@ daemon 往它的终端输入（在聊天里就是发送）固定的一行，它�
 
 | 键 | 默认 | 含义 |
 | --- | --- | --- |
-| `keyStorage` | 不设 | `system`：存在这台电脑自带的密钥库里。`file`：存在 `models.json` 和 `send.json` 里，只有你能读。不设时，你自己的主目录 `~/.agents/open-artifacts` 用 `system`，别的主目录（设了 `OPEN_ARTIFACTS_HOME`，或者应用自己的主目录）用 `file`。`open-artifacts config set keyStorage file` 马上把密钥搬回文件，设成 `system` 则搬进密钥库。只有你能改：不管 [Agent 权限](#agent-权限)是哪一档，agent 来改都会被拒绝。 |
+| `keyStorage` | 不设 | `system`：存在这台电脑自带的密钥库里。`file`：存在 `models.json`、`send.json` 和 `send-tokens.json` 里，只有你能读。不设时，你自己的主目录 `~/.agents/open-artifacts` 用 `system`，别的主目录（设了 `OPEN_ARTIFACTS_HOME`，或者应用自己的主目录）用 `file`。`open-artifacts config set keyStorage file` 马上把密钥和发送登录令牌搬回文件，设成 `system` 则搬进密钥库。只有你能改：不管 [Agent 权限](#agent-权限)是哪一档，agent 来改都会被拒绝。 |
 
 主目录里还有 `agent-plugins/`，它不是设置：`open-artifacts agents install` 为各个 agent 应用组装的插件文件夹（按 marketplace
 的样子摆放，应用自己的命令从这里安装；Hermes 和 Devin 是交给应用的文件夹，由 `agents install` 生成、`agents update`
@@ -428,8 +428,7 @@ API key（OpenAI、Anthropic 或 Gemini 兼容的接口、代理，或者你网�
 - 每日限额设得接近你平时的用量。
 - 装过信不过的东西，就去服务商那里把密钥停掉。只在这里删除不够。
 
-**仍然存在文件里的**（权限 `0600`，只有你能读）：飞书和 Google 的登录（`send-tokens.json`）、各个站点的登录，以及 daemon 自己的
-令牌（`daemon.json`）。
+**仍然存在文件里的**（权限 `0600`，只有你能读）：各个站点的登录，以及 daemon 自己的令牌（`daemon.json`）。飞书和 Google 的登录（`send-tokens.json`）也随 `keyStorage` 保存：`system` 时 OAuth 访问和刷新令牌存入这台电脑自带的密钥库，`file` 或无可用密钥库时回退到权限 `0600` 的 JSON 文件。
 
 **旧版本用不了这些密钥。** 这台电脑上的应用共用一个 daemon，由它们带来的运行时里最新的那个启动，所以带着旧版本的应用平时
 用的也是新的。只有两种情况会跑旧版本：你用 `open-artifacts runtime pin` 固定了它，或者新版本在这里启动不了。旧版本会把引用当成
@@ -680,7 +679,7 @@ Agent 读取本地文档时，能看到哪些目标接收这种文档、有没�
 | 文件（在 `~/.agents/open-artifacts/`，或 `$OPEN_ARTIFACTS_HOME`） | 内容 |
 | --- | --- |
 | `send.json` | 目标、代表[密钥库](#密钥存在哪里)里那些密钥的引用（或密钥本身），以及是否允许 Agent 发送（`agentMaySend`），权限 `0600`。页面、agent 和列表都拿不到密钥，只显示最后四位 |
-| `send-tokens.json` | 飞书和 Google 的登录，权限 `0600`。**退出登录**或删除目标会删掉它 |
+| `send-tokens.json` | 飞书和 Google 的登录：`keyStorage` 为 `system` 时保存指向[密钥库](#密钥存在哪里)的引用（否则以权限 `0600` 的 JSON 保存令牌本身），以及过期时间和账号信息。**退出登录**或删除目标会删掉它 |
 | `send/<作品 id>.json` | 发到过哪里：标题、填过的内容、那边文档的 id，下次发送靠它更新。作品在回收站里时仍然保留 |
 
 发送由这台电脑上的 daemon 完成。站点上的作品，从发布它的那台电脑上发送。[通过 HTTPS](#通过-https-打开自己的作品库) 可以发送、修改目标，
