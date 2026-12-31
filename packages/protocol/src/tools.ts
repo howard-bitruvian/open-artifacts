@@ -72,6 +72,12 @@ export interface ToolAnnotations {
 export const ARTIFACT_ACTIONS = ['quickstart', 'list', 'publish', 'move', 'read', 'history', 'open', 'call', 'adopt', 'import', 'delete', 'share', 'sync'] as const;
 
 /**
+ * The action that says what the others take, and answers the topics of `helpTopic` (`skill.ts`). Only looks: no
+ * artifact, no page. Every tool answers it. It is declared where an agent is sent to it: in Artifact, and in each lean tool.
+ */
+export const HELP_ACTION = 'help';
+
+/**
  * The reserved actions a type server answers for the version history (`history`, `read` with `at`), and those a host
  * runs around its own writes so each is a version: `start` (an empty history first records the files as they are),
  * `record` (`{paths, author: {id, name}}`, after the write). Never an agent's `call`.
@@ -205,6 +211,11 @@ export interface ArtifactArgs {
    * not (`never`). import: open the copy once it is made (`now`, the default) or not (`never`).
    */
   open?: 'after_first_write' | 'now' | 'never';
+  /**
+   * publish without url: the agent still has the type's instructions (and the template's) in its context. The result
+   * leaves them out when this session was sent the same ones; otherwise it carries them as ever.
+   */
+  have_instructions?: boolean;
   /** quickstart: list existing artifacts the recommended type can use (default true). */
   related?: boolean;
   name?: string;
@@ -333,7 +344,8 @@ export interface QuickstartType {
   type_url: string;
   id: string;
   title: string;
-  description: string;
+  /** Left out of `recommended`: the type is chosen, and the create result brings its instructions. */
+  description?: string;
   intents: string[];
   when?: string;
   exports?: string[];
@@ -464,8 +476,8 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
   properties: {
     action: {
       type: 'string',
-      enum: ARTIFACT_ACTIONS,
-      description: 'What to do: quickstart, list, publish, move, read, history, open, call, adopt, import, delete, share or sync. Omitted: publish.',
+      enum: [...ARTIFACT_ACTIONS, HELP_ACTION],
+      description: 'What to do: quickstart, list, publish, move, read, history, open, call, adopt, import, delete, share, sync or help. Omitted: publish.',
     },
     intent: {
       type: 'string',
@@ -542,16 +554,21 @@ const ARTIFACT_SCHEMA: ToolInputSchema = {
       enum: ['after_first_write', 'now', 'never'],
       description: "publish without url: after_first_write (the default) opens the page in your app once your first write lands; now opens it at once; never leaves it closed. import: now (the default) opens the copy once it is made; never leaves it closed. Where your app cannot show pages by itself the result says so: open view_url in your app's built-in browser, if you have one.",
     },
+    have_instructions: {
+      type: 'boolean',
+      description:
+        "publish without url: true when the type's instructions (and the template's) from an earlier create in this session are still in your context. The result then does not repeat them. When this session was not sent them, they come as usual.",
+    },
     related: { type: 'boolean', description: 'quickstart: list existing artifacts the recommended type can build on{{#design-system}}, such as design systems{{/}} (default true){{#design-system}}; a default design system comes first, marked default{{/}}.' },
     path: { type: 'string', description: "read: one file or folder under the root (omitted: the record and the file list). With type_url: one of the type's reference files (reference/<file>)." },
     paths: { type: 'array', items: { type: 'string' }, description: 'read: several files under the root at once.' },
     at: { type: 'integer', description: 'read: the files (path, paths, or without either the file list) as this version left them: its n from history.' },
     all: { type: 'boolean', description: 'history: every kept version, not only the newest 30.' },
-    name: { type: 'string', description: "call: the action's name (check, upload, ...; read with url lists them; media is every local type's{{#docs}}, send a doc's{{/}})." },
+    name: { type: 'string', description: "call: the action's name (check, upload, ...; read with url lists them; media is every local type's{{#docs}}, send a doc's{{/}}). help: an action of this tool, or a topic." },
     args: {
       type: 'object',
       additionalProperties: true,
-      description: "call: the action's arguments. upload: {file: absolute path, name?, group?}. media: {} says who makes speech, transcripts, pictures, music, sound effects and video here; {kind, ..., upload?} makes them into the artifact's uploads (upload: more arguments for its upload, such as {group}).{{#docs}} send: {} says where the person set up to send the doc (WeChat drafts, Feishu, Google Docs, ...) and what each place takes; {to, title?, fields?: {cover, author, comments, ...}, ...} sends it.{{/}}",
+      description: "call: the action's arguments. upload: {file: absolute path, name?, group?}. media: {} says who makes speech, transcripts, pictures, music, sound effects and video here; {kind, ..., upload?} makes them into the artifact's uploads (upload: more arguments for its upload, such as {group}).{{#docs}} send: {} says where the person set up to send the doc (WeChat drafts, Feishu, Google Docs, a blog, ...) and what each place takes; {to, title?, fields?: {cover, author, comments, ...}, ...} sends it.{{/}}",
     },
     panel: {
       type: 'string',
@@ -661,7 +678,7 @@ export const TOOL_SCHEMAS: Record<ToolName, ToolInputSchema> = schemasFor();
 /** {@link TOOL_DESCRIPTIONS}, with the marks of {@link offeredText}. */
 const DESCRIPTIONS: Record<ToolName, string> = {
   Artifact: [
-    'Make and change artifacts: typed folders of files that open as live pages the person can view, edit, comment on and export.{{#docs}} To send an existing local doc to WeChat Official Account drafts (微信公众号草稿箱), Feishu (飞书) or Google Docs, check send_targets from read {url} first. Use call {url, name: "send", args: {}} for fields and permissions. WeChat saves drafts only.{{/}} Actions:',
+    'Make and change artifacts: typed folders of files that open as live pages the person can view, edit, comment on and export.{{#docs}} To send an existing local doc to WeChat Official Account drafts (微信公众号草稿箱), Feishu (飞书), Google Docs or a blog, check send_targets from read {url} first. Use call {url, name: "send", args: {}} for fields and permissions. WeChat saves drafts only.{{/}} Actions:',
     '- quickstart {intent, type?}: call first for a new artifact. With type (or an intent that names a type exactly) it returns the call that creates it, the steps for this app and similar artifacts that already exist — and if type is not installed locally, searches the official marketplace (open-artifacts) and installs an exact match automatically. With any other intent it returns the catalog of installed templates and types plus uninstalled official_templates: choose one and call quickstart again with its type.',
     '- list {scope: "mine" | "all" | "types" | "folders", type?, query?}: find existing artifacts (each with its library_folder when it is in one), the installed types, or the person\'s library folders.',
     "- publish {type_url, title, folder?, open?}: create an artifact; the result carries its root folder and the type's instructions. publish {url, files, if_match?, check?}: write files when you have no file tools of your own.{{#page}} A page artifact also takes capabilities (on create or write): the runtime capabilities its page may use.{{/}}",
@@ -675,6 +692,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     "- share {url}: whether it is shared on the local network, and its links. Use cloud to publish to an authorized site, or open the Share panel for the person.",
     '- sync {url, answers?, mode?}: join this computer\'s copy of a published artifact with its site: sends what changed here, brings what changed there. Copies sync by themselves; call it when the person asks, before you rely on the site\'s newest version, or to answer the conflicts it lists.',
     '- delete {url}: forget an artifact; its folder stays. Only when the person asks.',
+    '- help {name?}: what an action takes, or one of the topics it lists without a name.',
   ].join('\n'),
   ArtifactData:
     'Read and write the document store of an artifact whose type keeps one (its instructions say so). get, list and query read documents with their sha256; set, update, delete, str_replace and batch write them. update merges fields, and {"__delete__": true} removes one; str_replace changes one passage of a long text field. Replacing or deleting an existing document needs if_match: the sha256 you read, or "*". Your writes show live on open pages.',
@@ -713,8 +731,9 @@ export const TOOL_ACTION_KINDS: Record<ToolName, Record<string, ActionKind>> = {
   ArtifactComments: { read: 'read', wait: 'read', reply: 'write', resolve: 'write', reopen: 'write' },
 };
 
-/** The kind of one tool call (`Artifact {action: "list"}` is `read`); `publish` when the action is left out. */
+/** The kind of one tool call (`Artifact {action: "list"}` is `read`, as is `help`); `publish` when the action is left out. */
 export function actionKindOf(tool: ToolName, action: string | undefined): ActionKind | null {
+  if (action === HELP_ACTION && Object.hasOwn(TOOL_ACTION_KINDS, tool)) return 'read';
   return TOOL_ACTION_KINDS[tool]?.[action || (tool === 'Artifact' ? 'publish' : '')] ?? null;
 }
 
@@ -761,7 +780,8 @@ export function toolDefinitions(remote: { any: boolean; actions: boolean; media?
         },
       } : schema,
       annotations: open ? { ...TOOL_ANNOTATIONS[name], openWorldHint: true } : TOOL_ANNOTATIONS[name],
-      actions: TOOL_ACTION_KINDS[name],
+      // help is declared in Artifact alone, and only looks.
+      actions: name === 'Artifact' ? { ...TOOL_ACTION_KINDS[name], [HELP_ACTION]: 'read' } : TOOL_ACTION_KINDS[name],
       remoteActions: [...TOOL_REMOTE_ACTIONS[name]],
     };
   });

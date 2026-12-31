@@ -37,10 +37,10 @@ across modules must be accessible to the declaration emitter, even inside a libr
 | `packages/shell` | Global frame around every artifact (title bar, Share/Export panels, comments/history triggers, "Send to agent"), the library page the daemon serves at `/` (`src/home/library/`), and the older home bundle (`src/home/`), which only sites serve now. |
 | `packages/runtime` | `window.openartifacts` capability API exposed to editor pages (files, uploads, user session, agent channel, presence, downloads, history). |
 | `packages/type-server` | Local per-type HTTP/WebSocket server and `cli.mjs` entrypoint copied into `artifact-types/<type>/scripts/`. |
-| `packages/server-sdk` | Shared server primitives and frame-host support used by `type-server` and hosts; `./zip` (`src/zip.ts`) is the one zip reader and writer (archives, type packages, imports: `checkZip`, `unpackZip`, `zipBytes`, `archiveEntries`), which the daemon uses too; `./chrome` (`src/chrome.ts`) reaches and ends a headless Chrome (the snapshot camera, doc PDFs, Motion stills); `src/capture.ts` is the page type's `capture` (frame-host's, for a page type only: `frame/capture-action.ts`), which mirrors a web page into the folder in headless Chrome (`withChromePage` in `src/snapshot.ts`) or offline from saved browser HTML (`captureSavedPage` with `html_file` + optional `collected_file`), runs `from-a-page.md`'s collector (`src/capture-scripts.ts`, a test keeps the two identical), classifies captured scripts (`app` vs `third_party`), and records `motion` clues and screenshot scroll offsets; `src/snapshot-look.ts` and `frame/snapshot-action.ts` power page snapshots (`scroll`, `screens`, `compare_capture`, `hovers`, `clicks`, `wait_ms`, `after_ms`, plus carry-over checks against `_agent/capture/capture.json`); a hosted site's core answers `unsupported`. |
+| `packages/server-sdk` | Shared server primitives and frame-host support used by `type-server` and hosts; sharing on the local network for both (`src/lan.ts`: the addresses listened on; `src/sharing.ts`: `LanSharing`, the links, guests and join pages); `./zip` (`src/zip.ts`) is the one zip reader and writer (archives, type packages, imports: `checkZip`, `unpackZip`, `zipBytes`, `archiveEntries`), which the daemon uses too; `./chrome` (`src/chrome.ts`) reaches and ends a headless Chrome (the snapshot camera, doc PDFs, Motion stills); `src/capture.ts` is the page type's `capture` (frame-host's, for a page type only: `frame/capture-action.ts`), which mirrors a web page into the folder in headless Chrome (`withChromePage` in `src/snapshot.ts`) or offline from saved browser HTML (`captureSavedPage` with `html_file` + optional `collected_file`), runs `from-a-page.md`'s collector (`src/capture-scripts.ts`, a test keeps the two identical), classifies captured scripts (`app` vs `third_party`), and records `motion` clues and screenshot scroll offsets; `src/snapshot-look.ts` and `frame/snapshot-action.ts` power page snapshots (`scroll`, `screens`, `compare_capture`, `hovers`, `clicks`, `wait_ms`, `after_ms`, plus carry-over checks against `_agent/capture/capture.json`); a hosted site's core answers `unsupported`. |
 | `packages/live-store` | Real-time JSON document sync store shared by `whiteboard`, `data`, and `motion`. |
 | `packages/harness-kit` | The SDK an agent app builds its adapter on: `createHarness` (connect, start the newest compatible runtime, reconnect, sessions, tools, wakes, pages, `runtime.status()`/`runtime.update()`), `./embed` (Shell embedding in a renderer, no Node), `./testing` (a fake daemon that lists the real daemon's features). See `packages/harness-kit/README.md`. |
-| `packages/library-page` | The Open Artifacts library page (list, filters, new, rename/pin/duplicate/delete, update panel, release notes, and the settings view: Models, Access & limits, Usage, Types, About) as a React component a host mounts. Hosts give it their routes and app through interfaces (`PageApi`, `PageHost`, `PageEnv`; `PageEnv.settings`, a `SettingsApi`, carries the settings view's calls; the optional `PageApi.importLink`, a copy of an artifact shared to the web or of a design canvas, slide deck, design system or page shared on claude.ai from its link through `artifacts.import`'s `{ url }`, turns on Import from link, its answer carrying the daemon's `notes` on what a copy left out (`ImportedArtifact`, made by `importedView`; the dialog says them before the copy opens) and its errors the daemon's code as `RouteError`), map its `--oa-page-*` tokens, and set `theme`/`platform` on its root. `./library` is the DOM-free half (route shapes, changelog parsing, the settings view's route table `SETTINGS_ROUTES` and `settingsRouteOf`); `./settings` is the settings view's DOM-free logic. Private, bundled into the DSH plugin's `lib/client.js`, into Open Artifacts Desktop's window page (its home tab, with `searchButton`/`createButton` off, `tileGroups` for the blank and agent groups, and `settingsSections` adding its own sections), and into the daemon's library page (`packages/shell/src/home/library/`, with `createSession` off, its New menu listing the types only; served at `/` and at `/_open-artifacts/home/library/`, which MCP Apps views such as Antigravity's sidebar frame). See `packages/library-page/README.md`. |
+| `packages/library-page` | The Open Artifacts library page (list, filters, new, rename/pin/duplicate/delete, update panel, release notes, and the settings view: Models, Access & limits, Usage, Types, About) as a React component a host mounts. Hosts give it their routes and app through interfaces (`PageApi`, `PageHost`, `PageEnv`; `PageEnv.settings`, a `SettingsApi`, carries the settings view's calls; the optional `PageApi.importLink`, a copy of an artifact shared to the web or of a design canvas, slide deck, design system or page shared on claude.ai from its link through `artifacts.import`'s `{ url }`, turns on Import from link, its answer carrying the daemon's `notes` on what a copy left out (`ImportedArtifact`, made by `importedView`; the dialog says them before the copy opens) and its errors the daemon's code as `RouteError`), map its `--oa-page-*` tokens, and set `theme`/`platform` on its root. `./library` is the DOM-free half (route shapes, changelog parsing, the settings view's route table `SETTINGS_ROUTES` and `settingsRouteOf`); `./settings` is the settings view's DOM-free logic. Private, bundled into the DSH plugin's `lib/client.js`, into Open Artifacts Desktop's window page (its home tab, with `searchButton` off, `typeGroups` for the blank and agent groups of its New menu, and `settingsSections` adding its own sections), and into the daemon's library page (`packages/shell/src/home/library/`, with `createSession` off; served at `/` and at `/_open-artifacts/home/library/`, which MCP Apps views such as Antigravity's sidebar frame). See `packages/library-page/README.md`. |
 | `packages/model-gateway` | The model gateway behind the page capability `sample` and the editor runtime's `sample`: the key-source providers (`models.json`), the command-line sources (`cliSources()`, a profile's `generate`), the round loop with page tools (sent as tools, or described in text), the framing around the page's prompt, the limits and the answer cache. The daemon runs it; on a site the Shell runs its browser-safe pieces with the viewer's key. Private; `./testing` holds fake providers. |
 | `packages/media-providers` | `@openartifactsai/media-providers`: the media gateway's built-in command source (`src/bin.ts`, built to `dist/media-providers/media.mjs`; `npm run build -- --only media`): `describe`, `run` and `providers` (its catalog) for the vendors it knows (`openai`, `elevenlabs`, `gemini`, and `speech-sdk`, which installs the Speech SDK library with npm on first use). The only vendor code of media: the daemon runs it as it runs any command source; its browser build (`src/browser.ts`, `browser-build.mjs`, no Node modules) is what a site's Shell calls vendors with. Desktop carries it in its runtime; a command-line install downloads it from the npm registry on first use (`packages/daemon/src/media/package.ts`). |
 
@@ -80,7 +80,7 @@ across modules must be accessible to the declaration emitter, even inside a libr
 | `packages/host-cloudflare` | Cloudflare Workers + D1 + Durable Objects site (`deploy/cloudflare/README.md`). The site Worker is bundled from `src/worker.ts`, or from the file `OA_WORKER_ENTRY` names at build time ([What the build does](../../deploy/cloudflare/README.md#what-the-build-does)). |
 | `packages/host-plugin` | Plugin contract for custom auth, permissions, policy rules, webhooks, and invite emails (`packages/host-plugin/README.md`). |
 | `plugins/` | `scripts/package-plugins.sh` packages each prebuilt folder with its matching marketplace catalog in a separate release ZIP. Per-agent-app bundles (MCP stdio bridge, hooks, monitors/extensions, skill), the full adapters on `harness-kit` published to npm (`dsh/`, `pi/`, `omp/`, `opencode/`: `*-open-artifacts`), `doubao/`, a light-skill plugin for Doubao Work (a SKILL.md and a launcher, `src/launch.ts`, that runs the runtime of the computer and downloads the plugin's version the first time; no hooks, MCP or runtime; built as `open-artifacts-doubao.zip`), `grok-bot/`, a skill for Grok Bot whose Bots run `@openartifactsai/cli` with npx on the person's computer (no launcher; the command line is the profile's `cli`; built as `open-artifacts-grok-bot.zip`), `minimax/`, a light plugin for MiniMax Code (MiniMax's own manifest, `.minimax-plugin/plugin.json`, an MCP server and three hooks that all run the same kind of launcher, `src/launch.ts` on the shared `packages/daemon/src/light-launcher.ts`, and the skill as it is; no runtime), and `orca/`, an Orca app plugin (a trusted worker on `harness-kit` that attaches the agents in Orca's terminals, opens pages in Orca's browser and starts an idle agent's turn by typing one fixed line; a components panel). See `plugins/README.md`. |
-| `examples/` | Runnable agent-app integrations (`harness-node`, `harness-electron`, `harness-stdio`, `host-app`) and host plugins. See `examples/README.md`. |
+| `examples/` | Runnable agent-app integrations (`harness-node`, `harness-electron`, `harness-stdio`, `host-app`), host plugins, and `blog-endpoint`, a blog that docs can be sent to. See `examples/README.md`. |
 
 #### OpenCode Desktop
 
@@ -129,7 +129,7 @@ plugins** page (its sidebar's row, the app menu's Agent Plugins…) is a UI over
   `CODEBUDDY_FORCE_LITE_WB_BUNDLE=1` and `CODEBUDDY_CONFIG_DIR=~/.workbuddy-ai` (`plugin marketplace add`,
   `plugin install … --scope user`, `plugin update`), and its plugin is read as Claude Code's is, from `~/.workbuddy-ai`
   (`plugins/installed_plugins.json`, `plugins/known_marketplaces.json`, `settings.json`'s `enabledPlugins`); Hermes gets a link `~/.hermes/plugins/open-artifacts` to `<home>/agent-plugins/hermes`
-  (`linkFolder`), its skill rendered by the runtime in that folder (`node … skill install --harness hermes`), then `hermes
+  (`linkFolder`), its skill rendered by the runtime in that folder (`node … skill install --harness hermes --form entry`), then `hermes
   plugins enable` and `config set`; Devin runs `devin plugins install --local -y <home>/agent-plugins/devin` and is
   `recorded`; Pi (`pi install npm:…@<version>`), OMP (`omp plugin install …@<version>`), OpenCode (`drivers/opencode.ts`:
   `opencode plugin add opencode-open-artifacts@<version>`; `plugin add` of another version adds a second entry to
@@ -495,8 +495,8 @@ portable ZIP and a Squirrel.Windows installer (`windows-distribution.ts`, unsign
 `--squirrel-*` starts (shortcuts made or removed, then quit) before anything else (`src/squirrel.ts`). Desktop and
 runtime versions agree. `ci-windows.yml` checks selected Desktop release regressions on pull requests and main.
 The two stable tag builds overlap with main CI. `scripts/release-checks.mjs` reads Actions metadata for the exact
-commit. Each publisher requires both main push workflows and the other tag's successful preparation step before
-writing externally. The npm run builds without rights and publishes without dependencies
+commit. Both publishers require both main push checks. npm verifies its own tag and package only.
+Desktop also checks the npm tag and candidate upload. The npm run builds without rights and publishes without dependencies
 ([what can publish](build-test-release.md#what-can-publish)). Native candidates stay within their original run. See [release checks](build-test-release.md#releasing).
 In `desktop-release.yml`, `plan` checks the selected commit against `origin/main` and passes its SHA to each job.
 The macOS arm64 and Windows x64 development tests run in parallel with the native package builds and their
@@ -538,13 +538,27 @@ at a file that exists in this repository.
 ## Owner access and delegation
 
 - `packages/daemon/src/owner-access.ts` runs optional HTTPS listeners inside the local daemon. `open-artifacts
-  access enable|status|code|disable` uses the local token-protected `owner.access` command. Only status is available
+  access enable|status|code|devices|logout|disable` uses the local token-protected `owner.access` command. Only status is available
   to agent sessions. `owner-access.json` stores the explicit bind IP, browser name, port range and PEM paths.
   It restores on startup independently of loopback. Workspace-only daemons do not enable it.
-- Sessions and the latest one-use code live in memory. Code lifetime is five minutes, session lifetime twelve hours.
-  Disabling access destroys every connection. The host-only cookie spans ports, so use a dedicated name. The
-  listener checks Host, Origin and fetch metadata, limits the main port to browser routes and removes credentials
-  before forwarding. The CLI, MCP, Type API and Harness API stay on loopback.
+- The latest one-use code lives in memory for five minutes. `owner-devices.ts` keeps the sign-ins, by the SHA-256 of
+  the cookie's ticket. One for a visit lasts twelve hours, in memory. One the person keeps (`keep=1` on the sign-in
+  form) lasts until 30 days without use and is also in `owner-devices.json` (mode `600`). A use is written, and the
+  cookie sent again on the main port, at most once an hour. The end is a timer that looks again every twelve hours,
+  because Node's timers hold 24.8 days at most. A sign-out is written before it counts, so that a restart cannot bring
+  the browser back. A damaged file signs those browsers out and leaves the listener on.
+- Only the person on this computer gets `remote.devices` in `access.status` and may call `access.signout`: not a browser
+  signed in over HTTPS, nor an agent session. `access/changed` goes to the Library event streams only (`libraryEvent`),
+  not to adapters.
+- Disabling access destroys every connection and removes `owner-devices.json`. A page left open is refused its event stream (401) until the person signs
+  in again. `keptOpen` (`shell/src/lib/shared-events.ts`) keeps asking, up to 30 seconds apart. Once the stream is back
+  the Shell asks for its page's address, which opens the editor's port again. Each refusal also reaches every page of
+  the browser (`REFUSED`), and so does coming back to the front: over HTTPS the page then asks `access.status`
+  (`shell/src/lib/signed-in.ts`). On a 401 an artifact shows a line with **Sign in** (`signed-out.ts`,
+  `PageEndedNotice.tsx`) and the library page loads again, which is the sign-in page.
+- The host-only cookie spans ports, so use a dedicated name. The listener checks Host, Origin and fetch metadata,
+  limits the main port to browser routes and removes credentials before forwarding. The CLI, MCP, Type API and
+  Harness API stay on loopback.
 - Editors and frame content use separate HTTPS ports, assigned on demand. `owner-ports.json` reserves origins across
   restarts. The daemon dispatches authenticated editor requests by internal name with port `0`, through the same
   control-path filter as local named requests. The type server receives `ownerOrigins` on open. Its Shell allowlist
@@ -555,7 +569,7 @@ at a file that exists in this repository.
   daemon. `sharing` delegates artifact and folder shares. `full` also delegates CLI administration. Neither grants
   control of delegation, HTTPS access or browser-only consents. `access.status` reads the agent permission and
   browser connection state. `access.agent.set` changes only the agent permission. A same-origin POST to
-  `/_open-artifacts/sign-out` revokes one browser session and closes its streams. The CLI has `config get|set|unset agentAccess`.
+  `/_open-artifacts/sign-out` revokes the session of the browser that asks and closes its streams. The CLI has `config get|set|unset agentAccess`.
 - The prompt, portable skill, Harness skill, quickstart and tool definitions describe these grants. A delegated
   `Artifact share` with `lan` checks `modify`, requests one link (viewer by default) or stops sharing, and records the
   caller. Keep the agent header on delegated CLI requests. Cached text never replaces the check on the operation.
@@ -572,6 +586,14 @@ state as the card. A Page can subscribe to draft positions and save notification
 shell keeps draft text in its comment store and sends only the id, string anchor and open state. A registration ends
 when its controller is released, another replaces it or the page reloads.
 
+`CommentPopover` in `editor-kit` places every shared comment card and lets the person move its edges
+(`collab/use-card-edges.tsx`, with the numbers in `collab/card-width.ts`). The chosen width is the browser's, for every
+artifact of its origin (`open-artifacts:comment-card-width`); a card keeps the place it opened at while it is resized,
+and `onSize` reports the width it opened with, so a page that places its cards itself (Sheets) does not move one under
+the pointer. `collab/send-choice.ts` keeps what a new comment's **Send to** starts as: one choice for the editors, and
+one per artifact where the adapter names it (`sendChoiceOf`, Sheets). Only the box itself is remembered
+(`setSendNew(send, true)`).
+
 - **Tools** (defined in `packages/protocol/src/tools.ts`, implemented in `packages/daemon/src/tools.ts`):
   - `Artifact`: `quickstart`, `list`, `publish`, `read`, `open`, `call`, `adopt`, `import`, `delete`, `share`. `import`
     (kind `write`, needs `create`) makes a local copy of an artifact shared to the web from its copy link
@@ -584,6 +606,11 @@ when its controller is released, another replaces it or the page reloads.
     and on the hosted MCP alike; only the type's `reference/` folder is read that way (for a template on the daemon,
     a file absent from the template's `reference/` falls back to its base type's `reference/` folder; see
     [artifact-types.md](artifact-types.md), "What goes in `SKILL.md`").
+    Creating answers the type's instructions (and the template's). `have_instructions: true` leaves them out, only when
+    `Tools.sent` has them for the caller's session: a map in memory, by `sessionKeyOf`, of what creates sent, each part by
+    id, uid, version and a hash of its text (`instructionKeys`). Otherwise the argument is ignored, without an error. A
+    caller without a session is never recorded. quickstart's `next` offers the argument only when the record would
+    honour it (`sentNote`).
     `quickstart` decides one thing in code, the same on the daemon and the hosted MCP
     (`packages/protocol/src/quickstart.ts`): whether the intent names a type exactly (`exactMatch`: its id, marketplace
     entry, title or one of its `intents`, after `normalizeIntent` folds case, width and punctuation; no scoring, no
@@ -639,10 +666,73 @@ when its controller is released, another replaces it or the page reloads.
     right above the list, whose lines alone start with `- `, and after it the count of those not listed. The list is ordered by the newest artifact made with each (`lastUsedByType`, from the records, as the home
     page's `lastUsed`), `MAX_FULL_TEMPLATES` (8) full lines (`templateLine`; an installed one's author text cut to
     `MAX_INSTALLED_TEMPLATE_TEXT`, 160), then id and title up to `MAX_LISTED_TEMPLATES` (24), the rest counted.
-    `AGENT_PROMPT_VERSION` changes with the text. The install preview carries the template's line as
+    `AGENT_PROMPT_VERSION` changes with the text. The adapters that put it in a system prompt themselves (DSH, Pi, OMP,
+    OpenCode) pass it through `sessionPrompt` with the tools the session has, for each turn: nothing for a session with
+    none of them, and no word of a tool it lacks. Where an app does not say which tools a session has, the text is whole.
+    With `toolLoading` (the kit's `tool-loading.ts`: the plugin's setting, `OPEN_ARTIFACTS_LOADING`,
+    `on-demand`) at `on-demand` they register the tools with the short texts (`tools.list` with `short`), hold them back and give `onDemandPrompt` and one small tool, `ENTRY_TOOL`,
+    instead. The rules and the words that need the tools are in `packages/protocol/src/on-demand.ts`, each app's means in
+    its plugin's `on-demand.ts`. Pi: registered with `defaultActive: false`, given with `setActiveTools`; Pi records a
+    session's active tools and restores them. OMP: `defaultInactive`, and as OMP restores nothing, `session_start` and
+    `session_switch` read the session's history (its `open-artifacts.tools` entry, results of the tools). Both take the
+    system prompt once a turn, so `ENTRY_TOOL`'s answer has the instructions, and the prompt stays short while that answer
+    is in the conversation. OpenCode: all are registered, and `session.hook('context')` takes one side out of each request, by
+    the conversation in it and the sessions the hub gave them to. DSH holds the tools back from an agent
+    (`tools.restrict` on its own scope) and decides on `agent/inbox/claimed`, the last event before DSH reads the
+    step's tools and system prompt, so a message that needs the tools has them in its own request. A session whose last
+    request had the tools (`requestHeader`) or the instructions keeps them. In DSH's `ptc` preset (the agent has `run_code`
+    and not `Artifact` itself) it holds nothing back: DSH writes all tools into one text there and sends it again when one
+    comes. Such an agent has the lean tools, registered on its own scope, and `leanInstructions` from its start
+    (`OnDemand.brief`). The install preview carries the template's line as
     `promptLine`, and an update that changes it `changes.promptLine` (`previewPromptLine`).
   - `ArtifactData`: `get`, `list`, `query`, `set`, `update`, `delete`, `str_replace`, `batch`.
   - `ArtifactComments`: `read`, `reply`, `resolve`, `reopen`, `wait`. The daemon and remote MCP resolve a thread ID against the full list before checking its delivery state or previous reply. Writes use the resulting full ID. `reply`, `resolve` and `reopen` write only in a thread that was sent to the agent (it has `agent`) or, with `asked_in: "chat"`, in one the person asked about in the conversation; else they answer `NOT_SENT_NOTE`. The rule is `mayAnswerThread` in `packages/protocol/src/comment-threads.ts`, for both. Nothing can check `asked_in`: it keeps an agent out of threads between people unless it was asked, and is not a permission.
+  - Every app gets the three tools and the instructions with short texts over MCP (`packages/protocol/src/short-tools.ts`:
+    `shortToolDefinitions`, `shortInstructions`), a third of the whole ones, so the list never changes in a session. What
+    they leave out is in what a call answers: `quickstart`'s `steps`, the create result, the wake message, `fix`, the
+    skill. Before cutting a sentence there, check that one of these says it; a rule the agent needs before its first call
+    belongs in the short text. Names, arguments and `enum`s are those of the whole definitions. An argument added to
+    `Artifact` needs a short text, or `short-tools.test.ts` fails. `OPEN_ARTIFACTS_LOADING=always` gives the whole texts:
+    the daemon is shared between apps, so the bridges send it as `X-Open-Artifacts-Loading` (`loadingHeader`,
+    `wholeFromRequest` in `mcp.ts`). The MCP server of a site (`packages/host`) has the whole ones.
+  - A harness whose profile says `leanTools` (`copilot`, `hermes`) gets `leanToolDefinitions` and `leanInstructions`
+    (`packages/protocol/src/lean-tools.ts`): the everyday arguments declared, the others in the open object `args`. Only
+    for an app that sends its model every tool whole and passes on what a schema does not declare; one that looks tools up
+    gains nothing. For every caller, `Tools.input` puts what `args` holds beside `action` (`toolInput`; `release-guard.ts`
+    reads calls in that form too), `Tools.call` answers `help`, and the `fix` of a refused argument says what the action takes. The table of what each action takes is
+    `packages/protocol/src/action-arguments.ts`: an argument or an action added to a tool goes there too
+    (`action-arguments.test.ts`).
+  - `Artifact {action: "help", name}` also answers the topics of `skill.ts` (`HELP_TOPICS`, `helpTopic`), written with the
+    same options as quickstart's `steps` (`Tools.stepsOptions`). The steps and the skill's `## Later` hold what every
+    turn needs and the list of topics (`helpTopicsLine`); what an agent needs only sometimes goes in a topic, not there.
+    `import` is an action and a topic, and answers both. `skill.test.ts` and `skill-permissions.test.ts` hold the budgets:
+    6,000 characters for the default steps, 6,500 for every shipped profile, 10,000 a topic, 26,000 the skill, 4,000 its
+    entry form. A site's
+    MCP server answers `HOSTED_TOPICS` only (`hosted`).
+  - `WHEN_TO_MAKE_ONE` (`prompt.ts`) is the one text on when to make an artifact, in the short instructions, the lean
+    description and `onDemandPrompt`. Measure a change to it with real models, small ones too: they decide by it alone.
+    `quickstart` takes another word for a type as `type` (`document`, `presentation`), since that is what they write there.
+    `TYPED` in `skill.ts` and `typed-command.ts` (the prompt hook) say that the typed command always makes one.
+  - `packages/daemon/src/plugin-skill.ts` (`fitPluginSkill`) renders a plugin's SKILL.md when it is built or assembled:
+    the entry form where the profile in `vendor/harnesses/` has `mcp`, or `entry: "harness-api"` with native tools; else
+    the full one. `claude-code` and `codex`, which pass on the server's instructions, get the short description
+    (`skillDescription({ short: true })`), Copilot the standard front matter. It never reads the SKILL.md it replaces, and
+    `copySkill` (`agents skill install`) always writes the full form, as the runtime that runs may be a plugin's. The
+    adapters on `harness-kit` pass `form: 'entry'` to `renderSkill` themselves.
+  - Ids and templates in the short instructions, the lean description and `onDemandPrompt` are chosen by last use and
+    printed by id: the text, and the app's prompt cache with it, stays the same when a person uses another template.
+  - `scripts/token-budget.mjs` measures all of these texts against their limits; its test runs in `npm test`.
+  - The limits are Codex's. For a plugin's tool it gives its model the first 1,000 bytes of the description, a sentence
+    with the plugin's name included, drops the text of every argument when the schema is over 5,000 bytes, and drops the
+    arguments too when the whole declaration is over 8,000 (Codex 0.147 to 0.181). The 5,000 holds for every MCP server,
+    one written in `config.toml` included. So a harness of `CUTS_TEXTS` (`packages/daemon/src/tools.ts`) has the short
+    ones with `always` too; `daemon.test.ts` checks what `/mcp` answers `--harness codex` against the three limits.
+    Claude Code cuts the instructions of any server at 2,048 characters, which `shortInstructions` stays under.
+  - Codex also cuts a plugin's MCP `instructions` at 1,000 bytes (they become the description of the tools' namespace);
+    those of a server written in `config.toml` stay whole. The daemon cannot tell the two apart, so
+    `Tools.instructions` puts `firstInstructions` (at most 950 bytes: the main rules, `agentAccess`, the ids of the
+    installed types) first, fills it with spaces up to the cut, and lets the other text follow
+    (`instructionsShortFirst`).
   - Only MCP clients declaring the `io.modelcontextprotocol/ui` extension get `ShowArtifact`.
     If the extension lists `mimeTypes` it must include `text/html;profile=mcp-app`. In `packages/daemon/src/mcp-app.ts`,
     `clientAppMode` selects a read-only preview for `clientInfo.name` equal to `codex-mcp-client` (Codex Desktop),
@@ -672,7 +762,7 @@ when its controller is released, another replaces it or the page reloads.
     open `view_url` plus a checked fragment through `DaemonOptions.browse`, never for the web connector (`chatgpt`).
     Local Chromium renders preview images. The page has `data-frame-capture` on its root from before it starts
     (`snapshotPreview`), and each editor's styles leave its bars, panels and selection out under it. The type server resolves slide numbers
-    in presentation order (`packages/type-server/src/preview-slides.ts`) and the pages of the other types in
+    in presentation order (`packages/type-server/src/preview-slides.ts`; its `deckSlide` finds the one a `snapshot {slide}` names, pictured the same way) and the pages of the other types in
     `preview-pages.ts` (`previewPlaces`: a design's canvas and artboards in reading order, a whiteboard's pages, a film's
     scenes at their middle, tabs), each with the fragment that opens the editor there; a doc with one tab, a design system
     and a page go by the screen (`SnapshotRequest.screen`, at most `PREVIEW_SCREENS`). `since` is the stamp of an earlier
@@ -859,16 +949,19 @@ when its controller is released, another replaces it or the page reloads.
     so is `artifacts.sync.mode` to `live` (`unsupported`). The Share panel has one card then (`ShareTarget.owner`), with
     no settings and no Stop. `replica-shared.test.ts`, `replica-own-comments.test.ts` and `local-copies-shared.test.ts`
     hold it.
-  - *The site's side* (`features.sync`): each artifact in the catalog has a change number from one counter of the site that
-    only grows (`artifacts.seq`, migration 22). The counter is raised and the number written in one transaction, so whoever
-    reads a number has every lower one too. Everything that may change an artifact's manifest or title gives a new number
-    after the content is written. Page edits, Link pushes and MCP publishes report themselves (`touchContent`,
-    `touchWritten`). Comments, uploads, documents, workbooks and what actions write do not: on Node
-    `host/src/node/change-watch.ts` looks at the folders of open artifacts, listed in `<dataDir>/watched-artifacts.txt` so
-    that a start after a crash looks again; on Cloudflare `host-cloudflare/src/room-changes.ts` hears each committed write of
-    the room, with a kept flag and an alarm. A deleted artifact, or one that changes owner, leaves a removal record for 180
-    days. `link.changes` (`core/link/changes.ts`) answers from the catalog alone: the asker's artifacts above the cursor (500 a
-    page) and the events this computer has not had (200 a page). No room, type server or Durable Object starts for it.
+  - *The site's side* (`features.sync`): each artifact in the catalog has a change number from one counter of the site
+    that only grows (`artifacts.seq`, migration 22). The counter is raised and the number written in one transaction, so
+    whoever reads a number has every lower one too. A site rolled back to a version before 0.38.0 writes no numbers:
+    once it is at this version again, each start gives one to every artifact whose edit or trash time is later than its
+    number's (`numberMissedEdits`; the partial index `artifacts_uncounted` has only those, so a start reads no other).
+    Everything that may change an artifact's manifest or title gives a new number after the content is written. Page
+    edits, Link pushes and MCP publishes report themselves (`touchContent`, `touchWritten`). Comments, uploads,
+    documents, workbooks and what actions write do not: on Node `host/src/node/change-watch.ts` looks at the folders of
+    open artifacts, listed in `<dataDir>/watched-artifacts.txt` so that a start after a crash looks again; on Cloudflare
+    `host-cloudflare/src/room-changes.ts` hears each committed write of the room, with a kept flag and an alarm. A
+    deleted artifact, or one that changes owner, leaves a removal record for 180 days. `link.changes`
+    (`core/link/changes.ts`) answers from the catalog alone: the asker's artifacts above the cursor (500 a page) and the
+    events this computer has not had (200 a page). No room, type server or Durable Object starts for it.
   - *Events per computer*: a computer is its agent token row. `wake`, `data-refresh` and `agent-session` are done for all of a
     person's computers by the first that acknowledges them; `files` and `artifact` are news for each (`outbox_seen`). `skip`
     passes over events of artifacts a computer does not have. The live streams follow the same rules. News nobody fetched is
@@ -980,6 +1073,16 @@ when its controller is released, another replaces it or the page reloads.
   reference is resolved in the daemon only, just before a call: the gateway never gets one, and a request that gives one
   as its key is refused. Runtimes up to 0.41.0 know nothing of references and send them as keys
   ([settings](../settings.md#where-your-keys-are-kept)).
+- **Web search** (`sample` with `webSearch`; model-gateway `providers/web-search.ts`): a source says in its description
+  (`ProviderDescription.webSearch`) that it can. The Messages provider (the `web_search_20250305` tool with
+  `max_uses`, a paused turn continued at most twice) and `OpenAIProvider` (the Responses API, `openai-responses.ts`,
+  `max_tool_calls`, `store: false`) do, only at the provider's own address. Gemini does not: its requests cannot cap the
+  searches, and its terms want search suggestions shown. A search tool is sent only when the call asks for it and the
+  context says the page declares it (`webSearchDeclared`), which the daemon sets from the artifact's record and never
+  for `runtime: 'editor'`, and `BrowserModels` never sets. The cap is `SAMPLE_MAX_WEB_SEARCHES`. A grant records that
+  the person was told (`SampleGrant.webSearch`, every tier); `lookupSampleGrant` answers `reask: 'webSearch'` without
+  it. Usage records carry `searches`; the `done` line carries `sources` and, for `json`, `jsonFrom` (where the text
+  after the last search starts).
 - **Daily limits**: `SampleLimiter`'s `days` counts per source over every artifact, from the usage records of the local
   day (`UsageBook.sourceCounter`, a record's `sent`) and the calls running now; only a source with a key passes one.
 - **A source's model and effort**: a key source's `effort` and `models.json`'s `harness.<name>` (`{models?, effort?}`,
@@ -1202,29 +1305,45 @@ when its controller is released, another replaces it or the page reloads.
 - **Sending an artifact to another service** (the contract in `packages/protocol/src/send.ts`, the service in
   `packages/daemon/src/send/`, for people [Sending a doc](../send.md)): two halves that know nothing of each other. The type
   converts: a target takes an artifact when the `format` enum of the type's `export` action lists the target's format
-  (`article`, `docx`, `markdown`, …; `article` is HTML with inline styles and its pictures as files, `facts: true` what a
-  send form shows). A diagram or formula, of a code block or in a line of text, is written in two passes (docs-core's `article.ts`): the first
+  (`article`, `docx`, `markdown`, …; `article` is HTML with inline styles and its pictures as files, or with
+  `look: "plain"` the tags alone, with `markdown` the same text as Markdown too, and with `videos` the uploaded videos as
+  files; `facts: true` what a send form shows). A diagram or formula, of a code block or in a line of text, is written in two passes (docs-core's `article.ts`): the first
   lists it as a picture to draw, by its source; whoever makes the article has `articleDrawingPage` drawn, and the second
   pass gets what became of each (`drawn`). Copy HTML does the same in the page's own browser
   (docs-editor's `topbar/drawn-export.ts`). The daemon delivers: `SendService` (`send/service.ts`) fills in what was left out, runs the export
   (`Tools.sendSource`, up to 5 minutes, into a temporary folder it checks and removes; inside the artifact's `exports/`
   when the artifact is confined to a workspace), hands the file to a `SendProvider` (`send/provider.ts`) and keeps a
-  record for the next update. One send runs per artifact and target, for 10 minutes at most; a cancel, a time limit and a
+  record for the next update. What was left out comes from the caller's last send, else from the doc (`sendFieldFrom` in the protocol, used by the form
+  too: `facts.properties` are the doc's `properties` in `doc.json` and the original its text names, docs-core's `properties.ts`;
+  never a switch), else from the field's default. `sendFieldsProblem` then checks every field, also in the form (`format: "url"`), before anything
+  is converted or uploaded; a site's provider checks again with what the site says at that moment. One send runs per artifact and target, for 10 minutes at most; a cancel, a time limit and a
   connection that broke after the request went out (`uncertain`) are told apart, and nothing is sent again by itself.
-  - Providers are `send/providers/` (WeChat, Feishu, Google Docs; `index.ts` lists them, `SEND_PROVIDERS` in the protocol
-    describes them) and `send/command.ts`, a program of the person's ([protocol](../integrating/send-program.md)), run by
+  - Providers are `send/providers/` (WeChat, Feishu, Google Docs, and `micropub` for a blog or website; `index.ts` lists
+    them, `SEND_PROVIDERS` in the protocol describes them) and `send/command.ts`, a program of the person's ([protocol](../integrating/send-program.md)), run by
     `runProgram` (`media/command.ts`) as a media source's program is, with its key in `OPEN_ARTIFACTS_SEND_KEY`.
+  - A blog or website speaks Micropub ([what it is sent and may answer](../integrating/blog-endpoint.md)). What one site
+    takes is known only from its answer to `q=config`, so its provider has `describe`, as a program does: each part the site
+    says stands in place of what `SEND_PROVIDERS` says, but never `leaves`, which decides what an agent may do. The answer is
+    kept for 10 minutes and asked again by a test. Texts of a site are data: short, on one line, shown as the site's words.
+    The token goes to the endpoint's host and to one other, `mediaHost` in `send.json`, which a passed test writes after the
+    person saw it. `send.check` (`SendProvider.examine`) tries everything a send may use and leaves a post there: only the
+    person starts it, for a site whose endpoint they build. `examples/blog-endpoint` is such a site.
   - `send.json` (`send/config.ts`: a secret left out of a change is kept unless a setting with `binds` or the command
     changed), `send-tokens.json` (`send/tokens.ts`: OAuth tokens sealed via `KeyKeeper` when `keyStorage === 'system'`,
     falling back to mode `0600` JSON when `keyStorage === 'file'` or the key store is unavailable; one refresh at a time,
     new tokens persisted before they are used) and
     `send/<artifact id>.json` (`send/records.ts`) are in the home folder, mode `0600`. Records outlive a move to the trash.
     They go with their target, and at the daemon's start when the artifact is in neither place (`prune`).
+  - A record also holds `left`: files that a send put at WeChat or a site, by their fingerprint, written as each arrives
+    (`SendContext.left`) and kept for 7 days. The next send of that artifact there uses them, after a look whether each is
+    still there (`isThere`: `HEAD` without the token, no redirect). They are dropped when a send ends well (the post's own
+    record has them then) or `uncertain`, and when the target's address or account changes. An address with a secret in it is
+    not written.
     `SendScrubber` (`send/scrub.ts`) takes the keys and tokens out of answers, events and the log.
   - Sign-in (`send/signin.ts`) is OAuth with PKCE. `send.callback` is another site sending the browser back, so it is the
     one route without the origin check: its `state` works once, for ten minutes, on this computer's own address only. It
     is not in `browserRoutes`, and `send.signin` is refused over HTTPS owner access.
-  - `SEND_LIBRARY_ROUTES` (`sendCall` in `daemon.ts`): `send.set`, `.remove`, `.test`, `.signin`, `.signout` and `.agent` refuse an agent's
+  - `SEND_LIBRARY_ROUTES` (`sendCall` in `daemon.ts`): `send.set`, `.remove`, `.test`, `.check`, `.signin`, `.signout` and `.agent` refuse an agent's
     session at every access level (`PersonAct` `send-targets`); `.upload` is delegated as sharing is (`send`). `agentSendsTo`
     is the one rule for `.start` and `.cancel`, the tool and the command line, and a target's view carries its answer as
     `agent`: `draft` (a send there only makes a draft in the person's own account, `sendsDraftOnly`: a known provider that
@@ -1251,9 +1370,11 @@ when its controller is released, another replaces it or the page reloads.
   `mcpDeclarationProblem` at publish, which also notes declared connectors this computer lacks) is a thin module in the
   page (`frame/client/mcp.ts`) over a lazy inner-shell script (`frame/client/mcp-shell.ts`: the cache, sharing of
   identical read-only calls under way, watches with at least 30 s between polls, paused while hidden, 64 per view).
-  The inner shell asks frame-host's `/api/frame/mcp/{call,tools,describe,state}` (`frame/mcp-relay.ts`: shape,
+  The inner shell asks frame-host's `/api/frame/mcp/{call,tools,describe,state,app}` (`frame/mcp-relay.ts`: shape,
   declaration, broker generation, snapshot views), which relays to the Type API `mcp.page.call` (NDJSON of
-  `McpStreamEvent`: `wait`, `ask`, `done`, `error`), `mcp.page.tools`, `mcp.page.describe` and `mcp.page.state`. The
+  `McpStreamEvent`: `wait`, `ask`, `done`, `error`), `mcp.page.tools`, `mcp.page.describe`, `mcp.page.state` and
+  `mcp.page.app` (the page a tool shows its answer in, an MCP App's `ui://` resource, and the other `ui://` resources
+  that page reads: only for a declared and granted tool, counted with the calls, 10 MB each). The
   daemon checks in order: declaration (`not_in_manifest`), server (`server_not_found`; `host:<name>` with no lending
   adapter is `server_not_connected`, before any question), a "Don't allow" for this view, the per-artifact grant (a
   question on the Library stream, `mcp/ask`, answered by `grants.answer` with `remember`; a watch fails
@@ -1517,8 +1638,8 @@ when its controller is released, another replaces it or the page reloads.
   `Artifact open` open the page without looking at `empty`, so they write the starting files too. `BUILTIN_START`
   (`packages/protocol/src/library.ts`) is the one list of which built-ins a home page's New starts blank
   (`docs`, `sheets`, `whiteboard`, `slides`, `design-system`) and which it makes as before for an agent (`design`, `data`,
-  `motion`, `page`; a Page is never empty); the library page's type tiles (`libraryHost` in
-  `packages/shell/src/home/library/page.ts`, Desktop's `tileGroups`), and the Shell's `EmptyArtifact` read it, and types people make are made empty,
+  `motion`, `page`; a Page is never empty); the library page's New menu (`libraryHost` in
+  `packages/shell/src/home/library/page.ts`, Desktop's `typeGroups`), and the Shell's `EmptyArtifact` read it, and types people make are made empty,
   for an agent. `artifacts.add { folder }` adds an artifact
   folder on this computer through `adoptFolder` (its `.artifact.json`, else a type's marker files; owned by nobody),
   answers a folder the library has already as it is (its owner kept), and refuses with `conflict` a moved folder whose
@@ -1813,7 +1934,8 @@ when its controller is released, another replaces it or the page reloads.
   that does not know it), finds each pane's row (`paneKey`, else the same UUID leaf; `rowOf`) or chat's (`address`, `paneKey` or `orcaSessionId`; `chatRowOf`), forgets a session whose row shows another kind of agent
   (`agentType`, mapped by `rowHarness` to a harness with a profile, not the session's; not for `orca` sessions), and
   types only when the session's
-  inbox still holds messages (`Inbox.count`; empty: forgotten), wakes came since the last line, the row is `done` with
+  inbox still holds messages (`Inbox.count`, before the read and again just before the line, since its hook may take them
+  while Orca answers; empty: forgotten, or `empty` for `session.wake`), wakes came since the last line, the row is `done` with
   an `address` (a pane's), `hasLivePty` is not false, `agentWait` is null or absent, and it has been done 1.5 s (`stateStartedAt`,
   else when the waker first saw it). It runs `orca terminal send --terminal <address> --text <line> --enter --json`, or
   for a chat `orca agent send --id orca_session_id:<chat> --text <line> --json` (`terminal send` takes only terminals,
@@ -1954,7 +2076,7 @@ when its controller is released, another replaces it or the page reloads.
   also names the template and offers **Save as template…**: `types.from` with `asTemplate`, only for an artifact of a
   built-in type; `types.from` and `artifacts.unrestrict` are in `SETTINGS_ROUTES`, so Desktop and DSH forward them).
 - **A type's start form** (`start-form.ts`, `components/StartDialog.tsx` and `library/start.ts` in library-page;
-  `start-request.ts` in the daemon; `start-files.ts` in protocol): a tile of a type with `inputs` or start prompts
+  `start-request.ts` in the daemon; `start-files.ts` in protocol): starting a type with `inputs` or start prompts
   (`needsStartForm`) opens the form through the store's `begin`; its words come from `startFormView` (`i18nFor`,
   `localizedInputs`, `localizedStartPrompts`, each cut to `TEMPLATE_LIMITS`). `startFormLayout` says what is on screen
   at once and what waits under More options, and finds the type's own language field (`languageFieldOf`, by its choices:
@@ -1999,6 +2121,11 @@ when its controller is released, another replaces it or the page reloads.
 - **Restarts**: `open-artifacts daemon restart` (requires full access in an agent's session, `personOnly` `daemon-restart`) and the
   kit's `restartDaemon` / `Harness.daemon.restart()` stop a daemon that answers its health check (`replaceDaemon`),
   wait for its process and start another (`ensureDaemon`); `HarnessClient.across` holds the kit's reconnects meanwhile.
+  The answer names the daemon's process (`pid`): where it is not the one in `daemon.json`, that file was left behind and
+  its process id is another program's, so no daemon runs there and nothing is signalled. A daemon that takes the
+  connection and does not answer in time runs (`findDaemon`, `answers: false`): `stopDaemon`, `restartDaemon` and
+  `ensureDaemon` fail with `daemon_failed`, `daemon stop` ends with an error, `daemon status` says `answering: false`
+  and `doctor` warns; none of them says that no daemon runs, and none signals it.
   `Harness.daemon.stop()` (the kit's `stopDaemon`, also under `restartDaemon`) stops it the same way and then
   `HarnessClient.halt` keeps that harness from starting it again (no reconnect; a call that would connect fails with
   `disconnected`; the state is `stopped`) until `daemon.start()`, `daemon.restart()` or `ready()`; its answer lists the
@@ -2215,8 +2342,8 @@ when its controller is released, another replaces it or the page reloads.
   page keeps it in `#templates[/<card>]` (`#gallery` read as an old form), and Desktop's
   `open-artifacts://install?entry=<slug>@<market>` opens a card's details, where Install waits for the person's click
   (`galleryInstall` records that a link asked). With
-  Templates (`gallery`), the new tiles are the built-in types only; under them, the home page's Templates shelf
-  (`gallery/HomeTemplates.tsx`) lists the installed templates by the last `PageArtifact.template` use, then the official
+  Templates (`gallery`), the New menu (`CreateMenu`) lists the built-in types, and the installed templates (`ownTiles`) in
+  a list beside it; over the artifacts, the home page's line of templates (`gallery/HomeTemplates.tsx`) lists the installed templates by the last `PageArtifact.template` use, then the official
   marketplace's `marketplaces.entries` not installed (`templateShelf` in `gallery/logic.ts`; an installed one that is an
   official entry is one card, keyed by its card, else `local:<id>`, which `cardAt` resolves). `useOfficialTemplates`
   shows the entries as last read, then asks with `refresh=1` when `marketStale` (`MARKET_STALE_MS`), also on
@@ -2224,12 +2351,11 @@ when its controller is released, another replaces it or the page reloads.
   `local.version`), with the listed one as `newer`. In a start form `newer` is a link (`updateLink`): `here` runs
   `types.preview` and `types.update`, then the store's `templateUpdated` opens the new version's form with what was
   filled in (`carryStartForm`); `details`, or a preview that is not a `plainUpdate` (it asks for more, or
-  `changes.edited`: the installed files' digest is not the one recorded), opens the details. The shelf is one row that
-  scrolls sideways, as many columns as fit at 240 px (`rowColumns`), with ‹ › paging a row's width and an end card to
-  Templates; narrow, it is the first four as rows. With no template at all the shelf is left out and the tiles end with
-  Browse templates…. A card is one button that starts its template, on the shelf and in Templates (`TemplateCard.tsx`,
+  `changes.edited`: the installed files' digest is not the one recorded), opens the details. The line
+  scrolls sideways, with ‹ › when more than fit; narrow, it is the first four as rows. With no template at all it is left
+  out. A template is one button that starts it, on the line and in Templates (`TemplateCard.tsx`,
   `RecentTemplates.tsx`); where a click cannot start it (`cardStarts` in `gallery/logic.ts`: nothing to ask, the id is
-  another type's, a host that makes nothing) it opens the details. The library's search, filter and layout sit on the Your artifacts heading under the shelf on the
+  another type's, a host that makes nothing) it opens the details. The library's search, filter and layout sit on the Your artifacts heading under the line on the
   home page (`homeSection`), in the page heading elsewhere; a menu that grows past the window moves up (`Menu`). Starting from a card
   (`startTemplate`, `templateFlow`) starts an installed one (`begin`), installs an official one and starts it in one
   dialog (`types.preview {entry}`, `types.install {sha256}`, then `startInstalled`), or shows a third party's
@@ -2253,10 +2379,23 @@ when its controller is released, another replaces it or the page reloads.
   library's search and `Artifact list`'s `query` (`ToolsOptions.descriptionOf`), and a `<link rel="artifact-thumbnail">`
   (PNG or JPEG inside the folder, at most 1 MiB, one more for `prefers-color-scheme: dark`) is served by
   `artifacts.thumbnail` (`scheme=dark` for the other) under the content stamp, so hosts take no picture of it; a picked
-  thumbnail still wins. Across a reload for a change of files, `window.openArtifacts.hot` hands the page's own state
+  thumbnail still wins. A site shows the same pictures, and only those (`host/src/core/thumbnails.ts`; which file a link
+  may name is one rule, `pageThumbnailFile` of the protocol): the catalog keeps the version of what a page names
+  (`artifacts.thumbnail`) with the change number it had when its files were looked at (`thumbnail_change`). The list
+  answers from that and then has the pages looked at that changed since, at most 48 a list, so no writer of a page has
+  to say anything and pages from before get theirs. `thumbnails-changed` makes open libraries read the list again; it is
+  no change of the artifact, so no computer syncs for it. The files are read by `host/src/node/page-pictures.ts`, on the
+  Worker in the page's own object (the room call `picture`). Across a reload for a change of files, `window.openArtifacts.hot` hands the page's own state
   over: the inner shell (`frame/client/shell.ts`) sends `__frame_hot_capture`, the runtime runs the page's `snapshot`
   and keeps its JSON in the tab's session storage for the next view (`hot.data`, `hot.from`), and a page that
   registered `accept` is offered the change first (`__frame_hot_update`, answered `applied`, `deferred` or a reload).
+  Each version loads in a frame of its own behind the last one (`leaving` in `shell.ts`), which goes once the new page says
+  `__frame_drawn` (`page/drawn.ts`), at the latest `LAST_SHOWN_MS` after the new page connected; then the new page hears
+  `__frame_in_front`. Until that, or until the person acts in it, it leaves what the last page kept in session storage
+  there (`open-artifacts:reload`, `…:reload-input`), so a version that is itself replaced early loses nothing, and it
+  follows the last page's scrolling and input through the `storage` event. The reading place is kept as the words at
+  the top of the window (`page/reading-place.ts`). A page answers `__frame_hot_held` to a capture that comes while an input
+  method composes, and the shell waits up to `COMPOSING_MS`.
   A page's `#name` (`PAGE_FRAGMENT`) goes up as `page_anchor` to the Shell's address and the host's `place`, and
   comes back down as the `goto_anchor` chrome command. Motion uses `FILM_PLACE_FRAGMENT` for page and version
   links, watch mode and moment links. The Shell delivers a fragment such as `#page-dawn-t2` or
@@ -2287,6 +2426,61 @@ when its controller is released, another replaces it or the page reloads.
   card's links carry it (`LinkCopy`'s `places`: this network's card and a site's own panel). A site's links (`site`)
   have a QR code wherever a phone can open their address (`phoneCanOpen` in `share-link.ts`), the network's once it is
   open.
+- **The scripts of a page** (`server-sdk/src/frame/client/`): `runtime.ts` (the capabilities) and `page.ts` (what the person
+  feels while using the page) are in every page; `page.ts` loads `print.ts`, `markdown.ts`, `review.ts` and `translate.ts` when the shell first
+  asks for them (`page/modules.ts`). What the page's behaviors share is `page/frame.ts`; a large behavior has a file of its own
+  beside it. Placing comments without `customAnchors` is under `runtime/`: `pointer.ts` and `keys.ts` hear the person, `areas.ts`
+  and `quotes.ts` tell what was marked, `words.ts` and `screens.ts` find it again in a page that changed, `deck.ts` turns the
+  page's own slideshow, and `boxes.ts` measures. The anchor is `PageElementAnchor` (`frame/page-comments.ts`): a path and a point,
+  and optionally the marks of its words, area, quote or screen, so an older anchor stays valid. A page that declares no exports is
+  saved as Markdown by asking it (`__frame_markdown_ask`); its text comes back without the values of private fields. `scripts/build.mjs` bundles each script with esbuild; run from source, `clientScriptFromSource` (`frame/local.ts`)
+  strips the types and joins a script with the files it imports. So client files import by name only (`import { a } from`) and
+  export functions, constants and classes where they declare them (`frame-client-plain-scripts.test.ts`).
+  `page/lost-files.ts` loads the page's own pictures and style sheets again that a lost connection cut off, once a `HEAD` of
+  the page's address is answered; the runtime does the same for `page.ts` itself. `page/follow-changes.ts` brings the largest
+  change into view after a request from the Ask pane: `chrome_hello.asked` is the newest one without an answer, and the
+  inner shell passes it on (`__frame_asked`). `page/into-view.ts` scrolls to a part clear of the headers that stay put.
+- **Going to a place in a page** (`frame/client/page/arrival.ts`): `page/reveal.ts` opens what hides an element by the page's
+  own controls (`sized` first: in a frame without a size all of the page reads as hidden; then `reveal` and `whenShown`); it
+  is for whatever brings the reader somewhere, and presses nothing in comment mode (`setCommenting`). A fragment's element goes
+  to the top (`bringToTop`), as the browser has it. `page/parts.ts` finds a part by the words of a `goto` that is no id and
+  shows it with `page/into-view.ts`. A page
+  that draws something within 100 ms of its new fragment is taken for a router and its parts are not searched.
+  `page/links.ts` holds what links, forms and `window.open` do: a page the artifact does not have is asked for with a
+  `HEAD` first (at most 1.5 s), after the page's own router.
+- **An artifact its app put away** (`host_hello.shown`, feature `embed.shown`): the Shell passes it on in `chrome_hello`,
+  the inner shell in `__frame_host_visible` (`shown`, beside `visible`, which a background browser tab clears too) and
+  in the page's init. `page/playback.ts` pauses and resumes; it replaces `play`, `pause`, `resume`, `suspend`, `connect` and
+  `wakeLock.request` before the page's first script, in this window and the artifact's frames in it. `page/queued-sounds.ts`
+  drops the Web Audio beats that piled up.
+- **Keyboard and focus between a page and the Shell**: `page.ts` installs, from `client/page/`: `focus-back.ts` (what had the
+  focus when the window lost it), `escape.ts` (`__frame_escape`, an Escape the page made nothing of), `tab-way-out.ts` (Escape
+  twice, then Tab, as `__frame_embed_escape`), `type-on.ts` (a key pressed before a reload gave the focus back),
+  `safari-focus.ts`, `scroller-stops.ts` and `decimal-point.ts`. Focus that stops at the inner shell's own document goes on
+  to the page (`keyboardToPage` in `shell.ts`), which then hears `__frame_return_focus`; the outer Shell passes on what a
+  host gives it (`passFocus` in `shell/bridge.ts`). `__frame_host_keys` tells the page which shortcuts the shell takes: Alt+C
+  before the page sees it, Cmd+P (Ctrl+P) only if the page lets it be; the outer Shell's own is `shell/print-key.ts`. The
+  runtime starts before `page.js` and what the shell sends on `__frame_connect` can come too early for it: what `page.ts`
+  needs then is in the init message, and the rest is sent once the page shows.
+- **An offer to comment on selected text**: once a page artifact that takes comments shows, the inner shell sends
+  `__frame_selected_ask`, and the page answers with where the person's selection is (`__frame_selected`,
+  `client/page/selected-text.ts`). The shell draws the button (`comments-ui/selection-offer.tsx`); pressing it turns
+  comment mode on and sends `op: 'words'`, for which the runtime opens a new comment on the selection.
+- **Printing a page**: Export > PDF and ⌘P go the same way. The inner shell (`client/shell/print.ts`, `FramePrint`) sends the
+  page `__frame_chrome_cmd {cmd: 'export', format: 'print', request, plain?}`; `print.ts` lays the page out (`print/`, one file per
+  concern, led by `PaperLayout`) and answers `__frame_print_ready {request, h, page, bleed?}`, from which `sheetRules` makes the
+  `@page` and frame rules. A `plain` print, the Shell's own, first hears `{narrow: true, landscape?}` and makes the frame as wide as
+  letter paper (816 or 1056 px); it waits 3 s, then prints the page as it stands. A page that lists `print` among its own `exports`
+  is printed as wide as it is, and has a minute. `__frame_print_done {printed}` puts the page back. Everything changed on the page
+  goes through `Changes` (`print/undo.ts`), which takes it back in reverse. The export permission is asked again before the dialog
+  opens. When no `beforeprint` came and `print()` returned at once, the print ends as `blocked` (`ChromeExportState`), and the
+  key is the browser's from then on.
+  ⌘P: the inner shell takes the key from the page while it can print (`__frame_host_keys`, `takesPrintKey`); for one pressed in
+  the Shell around it, `chrome_report` says `prints` and the Shell sends `chrome_cmd {cmd: 'print'}`, or it starts the `print`
+  export of an editor that has one (`printPage` in `shell/bridge.ts`). A print the browser starts itself (its menu, a page's own `print()`)
+  gets no such layout: `page/print-pass.ts`, in every page, keeps window heights, drawings and scroll places through it, and the
+  print rules of both shells (`shell.css`, `shell/src/styles.css`) show the page's frame alone, as tall as the page says it is
+  (`__frame_page_height`, passed up as `page_height`). Tests: `frame-print.test.ts`, `e2e/page-print.test.mjs`.
 - **Embeds in a page** (`use('embed')`, on this computer and on a site): the runtime (`frame/client/runtime.ts`) asks `embed.resolve`
   through the inner shell, which answers `snapshot`, `nested` (its own address has `open_artifacts_embed=1`) and
   `unsupported` (no outer Shell it speaks to) itself and hands the rest to the frame core: `FrameEnv.embeds` (on this
@@ -2298,10 +2492,23 @@ when its controller is released, another replaces it or the page reloads.
   `embed_emit` back to that origin (`docs/spec/embed.md`), as well as the editor's `embed_part` when the part the
   address names is not there (`editor-kit/src/part-report.ts`; the page hides the frame under a line and Open, and a
   canvas's live card does the same). It hands its page no board port. New whiteboard cards can use an `embed_size`
-  report to adjust their height and a local page's optional `tall` hint to fit narrow content. A live card's Shell also passes up `embed_escape`,
-  an Escape its page made nothing of (`runtime/src/unused-escape.ts` in the editors, `frame/client/page.ts` in a page), and
-  a whiteboard takes the keyboard back on the card (`watchCardEscape`). A page artifact's inner
-  shell under `open_artifacts_card=read` adds `card=read` to every `/api/frame/*` request, and `viewerOf` serves it as
+  report to adjust their height and a local page's optional `tall` hint to fit narrow content.
+  The runtime keeps at most 12 embeds that left the view (`embedsAway`); the others wait (`over_cap`) and start again near
+  the view. A link may name a page of the artifact's folder (`?path=`) and a route (`#/…`): `embed.resolve` checks the
+  path (`pagePathOf`), and the route goes in through the address the Shell opens at, as any place does. A page that is
+  shown inside another (the inner shell says so in the frame's name, `within`) shows only the part its fragment names (`client/page/shown-part.ts`),
+  scrolls alone unless the person's own act leads somewhere (`stays-inside.ts` keeps focus and scrolling in,
+  `page-around.ts` takes the page around along), and has `data-embedded` on its root (`shown-inside.ts`). With
+  `{server, tool, input}` the embed shows a connector's app instead (`client/mcp-app.ts`): the page's `mcp` module calls the
+  tool and reads its `ui://` page, which runs from `srcdoc` in a frame without an origin and speaks MCP Apps' JSON-RPC
+  with the runtime.
+- **Input a live card leaves to its board**: a card's Shell passes up what its page made nothing of. `embed_escape` goes
+  up in any case, also for a Tab after two Escapes in a page that keeps Tab (`client/page/tab-way-out.ts`); keys that turn or scroll, wheel turns, pinches and drags only when the board takes them (`card_takes`;
+  `protocol/src/card-input.ts`, `shell/src/shell/card-input.ts`). What a page made nothing of is judged by
+  `runtime/src/unused-keys.ts` and `unused-gestures.ts`, over `scroll-room.ts`, in the editors and (from
+  `frame/client/page/card-input.ts`) in a page. In the editors `useCardInput` (`editor-kit/src/use-card-input.tsx`) hears
+  them: a show turns its slides, a board pans and zooms, the card is dragged, and Escape gives the keyboard back.
+- **Embeds view-only, and on a site**: a page artifact's inner shell under `open_artifacts_card=read` adds `card=read` to every `/api/frame/*` request, and `viewerOf` serves it as
   a `view` viewer that cannot comment, so view-only holds on the server (also for a page in a board's or design's card).
   On a site the page cannot frame the app origin (the page's frame is on a content domain, and the session cookie is
   SameSite=Lax), so the outer Shell draws the embedded Shell as an overlay. `FrameEnv.embeds.resolve(link, req)` on the
@@ -2313,7 +2520,8 @@ when its controller is released, another replaces it or the page reloads.
   `embed_place` and `embed_drop`. The Shell (`shell/embed-overlay.ts`) builds `/a/<id>?toolbar=0&ask=0&open_artifacts_embed=1`
   itself, draws it in a layer over its content frame with a footer, lets it take the pointer only at 160 × 120 px or
   more after 500 ms in place, and sends the embedded Shell's hello, size, emit and missing part, and wheel scrolls
-  over it, back as `embed_event`. The embedded Shell opens its channel only to a parent on its own origin. `/a/<id>` with
+  over it, back as `embed_event`. An overlay the person had the focus in is taken away 5 seconds later, out of sight
+  (`embed-overlay-view.ts`). The embedded Shell opens its channel only to a parent on its own origin. `/a/<id>` with
   `open_artifacts_embed=1` answers with `frame-ancestors 'self'` (plus the portals), every other answer stays `'none'`,
   and a Shell of an artifact allows `frame-src 'self'`.
 
@@ -2346,7 +2554,8 @@ when its controller is released, another replaces it or the page reloads.
   (the outbox, as built-in types). The opaque part is an HMAC of the signing key over artifact, principal and site
   epoch (24 base32 characters); an index under `<dataDir>/page-hosts/` maps it back, and every request checks the HMAC
   and the live role again. `hostKindOf` names page hosts (`kind: "page"`), TLS ask allows only placed ones, and with
-  `OA_CONTENT_SAME_SITE` the engine is off. The site MCP's `publish` takes `capabilities` for a page (owner only);
+  `OA_CONTENT_SAME_SITE` the engine is off unless `OA_SAME_SITE_PAGES` turns it on (`runsPages` in `core/config.ts`, for
+  both hosts; published types ask `runsPublishedTypes`, never true there). The site MCP's `publish` takes `capabilities` for a page (owner only);
   `link.import` and library uploads take a page by its `.artifact.json` (`importArchive`'s `markerTypes`).
 
 - **Site discovery** (`packages/host/src/core/app/discovery.ts`): `GET /.well-known/open-artifacts` on the app origin of both hosts (answered in `createAppHandler`, ahead of the cookie guard, never on a content host), built with `buildSiteDiscovery` from `OA_APP_ORIGIN`, `OA_SITE_NAME`, `OA_SITE_ICON`, `OA_PUBLIC_ACCESS`, `OA_LINK_MAX_ROLE` and `OA_SHARE_PEOPLE` (`live.people`); `link.hello` gives the same name as `site: {name}` (`siteNameOf`); the per-account `capabilities` of `link.hello` come from the plugins' `capabilities` hook (`accountCapsOf`, checked like a client reads it, fails open). Reference: `docs/spec/site-discovery.md`.
@@ -2408,7 +2617,7 @@ when its controller is released, another replaces it or the page reloads.
   `packages/host/src/node/site-types.ts`): migration 10 adds the `types` table (uid primary key, id unique, version,
   publisher, visibility, sha256, capabilities, network, `unpublished`). `SiteTypes` holds the rules, pure over a
   `SqlDriver` (`plan`: built-in, reserved and taken ids, uid and version shape, who manages it, same version other bytes;
-  `mayPublishTypes` for `OA_TYPES_PUBLISH`, forced `off` with `OA_CONTENT_SAME_SITE`; `mayListSiteType` /
+  `mayPublishTypes` for `OA_TYPES_PUBLISH`, forced `off` with `OA_CONTENT_SAME_SITE`, `OA_SAME_SITE_PAGES` or not; `mayListSiteType` /
   `mayDownloadSiteType` for visibility; unpublish delists while `artifactCount` > 0, else removes). The Link routes
   `types.import` (policy, `SiteTypeServices.read`, `plan`, the `type.publish` guard, `store`, `save`, `activated`, the
   old version's files removed, audit), `types.list` (with `THIRD_PARTY_NOTICE`), `types.archive` and `types.unpublish`
@@ -2465,7 +2674,7 @@ when its controller is released, another replaces it or the page reloads.
   made on first use; an artifact's object copies its type's served files into its own SQLite (`catalogFrameTypes`,
   keyed `uid@version:sha`, a second `RoomFrameTypes` source after `bundledFrameTypes`); a changed row reaches rooms
   through the hub (`/types/watch`, `/types/changed` → the room call `type-changed`), with the room's own row check as
-  the fallback (2 s per request, 30 s while pages are connected). While the site runs pages (`site.pages`, never under
+  the fallback (2 s per request, 30 s while pages are connected). While the site runs published types (`site.runsTypes`, never under
   `OA_CONTENT_SAME_SITE`) it registers its own `GET types.package` before `siteTypeRoutes` (the package streamed from
   D1: `HEAD` from the `type_packages` head row, `GET` `READ_BATCH` chunks per query through a `FixedLengthStream`, the
   sha256 checked before the last chunk is sent) and passes `AppServices.siteTypes` and `McpServices.siteTypes`: `skill`
@@ -2484,11 +2693,25 @@ when its controller is released, another replaces it or the page reloads.
   `artifact.sync()` reads the current version and file list together without advancing the announced version.
   A restricted page whose origin is one the inner shell uses is refused at mount (`same_origin`). `local.ts` is
   frame-host's environment (`localFrameEnv`: loopback admission, the owner as every viewer, the type folder,
-  `CLIENT_DIR`, `fs.watch`) and its Node HTTP adapter (`FrameSite`, `mountFrameSite`); `core.ts` imports no Node-only
+  `CLIENT_DIR`, `fs.watch`) and its Node HTTP adapter (`FrameSite`, `mountFrameSite`). The system can drop what
+  `fs.watch` should tell, and never tells of a write made while it sets the watch up, so `FolderChanges`
+  (`folder-changes.ts`) also compares the artifact folder's files by size, times and file number 0.3 s and 1.5 s after
+  the start and then every 3 s (less often in a folder of very many files). `core.ts` imports no Node-only
   module (`test/frame-env.test.ts` walks its import graph). `FrameEnv.originsFor(req)` gives one request's shell and
   page origins: frame-host reached by name (`<label>.type.localhost:<port>`, `<id>.frame.localhost:<port>`, any port,
   from the daemon's forward) answers with that pair, and the core trusts only that request's pair for its session,
   boot and CSP; a snapshot keeps the fixed pair.
+  **A page on the local network** (`frame/network.ts`, `FrameSharing`; the built-in `page` type only, `share` in `entryOf`):
+  the links and guests are `LanSharing`'s, with `content`, a second port that serves the page's own origin while it is
+  shared (kept in the sharing file, so it is the same after a restart). A guest is a `FrameViewer` with `network`, and
+  the core decides per viewer: `withholdsFrom` and `scopesFor` (who learns names), `grantsFor` (less
+  `OWNERS_CAPABILITIES`: `sample`, `mcp`, `media`, `embed`), `stubsFor` (what a declared one of these answers instead),
+  `sameOrigin` (cookies go to every port at an address, so a guest's write and event stream need the inner shell's
+  `Origin`), and `keepToGuest` (no other site may load or frame what they are sent). Before a guest's `artifact.publish`
+  writes, `FrameEnv.beforeGuestPublish` asks the daemon (`type.touch` with `guestPublish`): `GrantStore.guestEdited` takes
+  back what the person allowed the page, the open questions about it close, and `ArtifactRecord.guestEditedAt` is set.
+  From then on `lookupSampleGrant` is asked `ownOnly` (a type's or everyone's permission does not cover it) and an
+  agent's reads carry `GUEST_CONTENT_NOTICE`. When the daemon does not answer, nothing is written.
   The `snapshot` action of page-kind types is local too: `frame/snapshot-action.ts` (`localFrameActions`, what
   frame-host passes; the core's `frameActions`, which a hosted site serves, has no `snapshot`) and the camera
   `src/snapshot.ts` (headless Chrome over CDP, shared with `type-server`, which re-exports it). Every headless Chrome
@@ -2523,6 +2746,7 @@ when its controller is released, another replaces it or the page reloads.
     limit counts only readable rows), a refused write is `invalid_argument`, and change events reach a connection
     only for paths its viewer may read. A lease's holder is the viewer's id plus the page's string; a busy answer
     names the holder only when it is the viewer's own (another tab). Rules that break the grammar fail closed (only the owner reads or writes).
+    A `set` with `merge: true` is a write like any other, merged by `DbStore.merge` over the stored document, never in the page.
   - `artifact` publish, sync and edit: `admin` and up (`not_writer`); on a site `{artifact: {publish: false}}` makes
     them `not_granted` for everyone (locally the declaration is not read for it, as before). The `title` and
     `agent`/`activity` routes follow the same levels.
@@ -2540,6 +2764,8 @@ when its controller is released, another replaces it or the page reloads.
   - `user`: where `FrameEnv.withholdIdentity` (a site), name and avatar only under the `profile` scope, email only
     under `email` (in `session.me` too); `profiles`, `search` (only under `profile`, for a viewer who edits or
     comments) and `access` answer only about `FrameEnv.people()`. Locally as before: names, no email, an empty search.
+    `profiles` with `roles: true` adds `roleWords` (`access.ts`) from each person's level and `canComment`, for an editor under
+    `profile` and at most 32 people a call; a site fills `canComment` in `framePeople`, clipped to the roles the viewer may see.
   - `room`: on a site, `from` (and the publish echo's) is the viewer's own connection (a client id that is not one
     sends nothing; locally the id as given, as before); on a site `by` only
     when `user` is declared and names only under `profile`; topics are `admin`-only unless
@@ -2651,7 +2877,7 @@ them (`Artifact import` only reads a share, below). Cross-origin requests are re
 | `web-share-flatten.ts` | What a revision carries beyond the folder's own files. `snapshotPlan`: an artifact of a type whose page frame-host runs as it is (`isSiteKindType`, the type it was made with) sent to a service whose `meta.types` have `page` but not that type goes as a `page` (`flattensFor`); `snapshotListing` then adds the type's `index.html` and `artifact-type/` (no dot file, no link; sha256s cached apart, by type folder) over the artifact's own files at those paths. `_artifact.json` (`WEB_SHARE_ORIGIN_PATH`, an in-memory `SharedFile.data`) is the marker without its id, sent only when there is something to say: `flattenedFrom` with the declared capabilities, and the record's `template` unless the share leaves it out. A copy reads it (`copyPlan`, `copyTypeFinder`): that type's artifact again where a type of that uid is here, else a page with the safe capabilities and notes; `keptOrigin` puts `flattenedFrom` and `template` back after the folder is added. |
 | `web-share-pictures.ts` | The PNGs a revision carries beside the folder's files (`_pictures/<key>.png`): `sharePictures` asks the type's own `export` action for them (`format: "article"` with `pictures.made`; a type without it has none), in `<home>/cache/pictures`, or the artifact's `_agent/pictures` when its server may write nowhere else, kept by key and pruned after a month unused. At most a minute; a failure is logged and the revision goes without them. `listingDigest` and `copyPlan` pass them over. |
 | `thumbnails.ts` | `Thumbnails`: the card pictures in `<home>/thumbnails/`. `<id>.picked.jpg` (Edit thumbnail) wins; else `<id>.jpg`, the first captured picture that shows the artifact, which then stays: a later capture is dropped. A host that saw the artifact drawn says so (`artifacts.thumbnail` with `drawn=1`: the library page's store, whose hosts wait for `shownScript`); without it, a picture that is almost empty for its size (`almostEmptyPicture`) or of an artifact whose files are under 640 bytes is no thumbnail, also one an older version kept. The store (`library-page/src/store.ts`) takes one of an artifact that has none, unchanged for a minute, and of one with `thumbnailWanted`: another cover chosen in the editor (a design's `cover`, `db/film/cover.json`), which replaces the kept one, or a web share with no picture of the current content, kept beside it as `<id>.now.jpg` for the share's preview only |
-| `web-share.ts` | `WebShareHub`: tokens (`share-accounts.json`, 0600, forgotten on a 401), sign-in polling, first share, update (only what changed is uploaded; restarted once if the folder changes meanwhile), stop, settings, refresh, list; `share-pending.json` (uncommitted first shares, deleted at start); `share-ended.json` (how a share ended without this computer stopping it, kept across restarts, with the share as the record kept it when it was removed; a removed share the service restored `pending` gets the next share's revision, so its link stays (a share kept on the record that the service answers `pending`, taken down and restored while nothing here asked, is ended as `removed` by `refresh` first); one restored `live` is taken back by the next refresh or share: kept on the record again from the service's answer, the ending forgotten, automatic updates armed again, and the snapshot folders that left it out when it was removed (the ending's `folders`, from `shareEnded`) told through `shareBack`; `recheckLeftOut(folder, site)` asks the service about those of one folder); auto-update (`fs.watch`, 30 s quiet, at most one start a minute per artifact, one at a time, backoff to 30 min, `rate_limited` waits for `retry-after` and shows only after three in a row, stops on failures waiting cannot fix); a live revision's missing preview (`ArtifactWebShare.preview`, the service's `content.preview`): `previewSoon(id)` (1.5 s later, coalesced, one at a time; called after the library's `artifacts.thumbnail` and `artifacts.thumbnail.pick`, a folder send for the shares it reuses, and a `refresh` that reads `content.preview: false`) runs `sendPreview`, which PUTs the current picture to the live content only while the share is not behind, once per revision per run, asking the service first for a share kept without `preview`; a refusal (an older service's `conflict`) is logged once. A share goes on the way it started (`ArtifactWebShare.flattened`: as a page, through `typeOf`, `type_missing` once the type is gone); `facts` says so (`flattened`) and names the `template`, which `settings` turns off and on from the next update (`ArtifactWebShare.template: false`). Events `webshare/progress` and `webshare/account` go to the Shell and the home page only. |
+| `web-share.ts` | `WebShareHub`: tokens (`share-accounts.json`, 0600, forgotten on a 401), sign-in polling, first share, update (only what changed is uploaded; restarted once if the folder changes meanwhile), stop, settings, refresh, list; `share-pending.json` (uncommitted first shares, deleted at start); `share-ended.json` (how a share ended without this computer stopping it, kept across restarts, with the share as the record kept it when it was removed; a removed share the service restored `pending` gets the next share's revision, so its link stays (a share kept on the record that the service answers `pending`, taken down and restored while nothing here asked, is ended as `removed` by `refresh` first); one restored `live` is taken back by the next refresh or share: kept on the record again from the service's answer, the ending forgotten, automatic updates armed again, and the snapshot folders that left it out when it was removed (the ending's `folders`, from `shareEnded`) told through `shareBack`; `recheckLeftOut(folder, site)` asks the service about those of one folder); auto-update (`fs.watch`, 30 s quiet, at most one start a minute per artifact, one at a time, backoff to 30 min, `rate_limited` waits for `retry-after` and shows only after three in a row, stops on failures waiting cannot fix); a live revision's missing preview (`ArtifactWebShare.preview`, the service's `content.preview`): `previewSoon(id)` (1.5 s later, coalesced, one at a time; called after the library's `artifacts.thumbnail` and `artifacts.thumbnail.pick`, a folder send for the shares it reuses, and a `refresh` that reads `content.preview: false`) runs `sendPreview`, which PUTs the current picture to the live content only while the share is not behind, once per revision per run, asking the service first for a share kept without `preview`; a refusal (an older service's `conflict`) is logged once. A share goes on the way it started (`ArtifactWebShare.flattened`: as a page, through `typeOf`, `type_missing` once the type is gone); `facts` says so (`flattened`) and names the `template`, which `settings` turns off and on from the next update (`ArtifactWebShare.template: false`). When a link ends by itself (`expires_in`, `ArtifactWebShare.expires_at`; lengths, limits and words in `packages/protocol/src/share-expiry.ts`): sent only to a site whose caps say `snapshot.expires` (`SitesHub.snapshotExpiry` reads the site once more before a refusal), and held to in the answer (`endsAsAsked`: a first share without an end is deleted before any upload); one timer (`watchExpiry`) reads a share again 5 s after its `expires_at`, at least hourly while one waits, 1 min doubling to 12 h while the service does not answer or still has it, and only the service's word ends it (`ended.status: 'expired'`). Events `webshare/progress` and `webshare/account` go to the Shell and the home page only. |
 
 The record keeps `share` (`ArtifactWebShare`, with the listing digest of the last revision sent, so a restart tells
 what changed while the daemon was off); `ArtifactView.webShare` shows it (the Share button and the library page mark
@@ -2701,7 +2927,7 @@ Each change leaves an `audit:` line in `daemon.log`. No answer carries a token.
 | Routes | |
 | --- | --- |
 | `sites` (GET, `fresh=1` reads each site again), `sites.probe`, `sites.add`, `sites.add.wait`, `sites.add.cancel`, `sites.signin`, `sites.signout`, `sites.remove`, `sites.default`, `sites.settings` | The list (`SitesView`), what a site at an address offers before it is added, adding and signing in (a device approval, waited for in a loop), forgetting a sign-in, removing a site, the default site, and a site's switches (`enabled`, `stopShares`, `agentMayPublish`) or sharing as a whole (`enabled`, `autoShare`, `sync`, `syncEvery`). |
-| `shares` (GET `id`), `shares.facts`, `shares.start`, `shares.update`, `shares.settings`, `shares.stop`, `shares.refresh`, `shares.list` | An artifact's shares on every site that is on, plus the ones that linger on sites turned off (`SharesView`); what the first-share question says; start, update (a new revision, or sync now), settings (`auto`, `allow_copy`, a dashboard's `data`, and for `local` the general access and links), stop, read again (a snapshot the service took down too: on the site it was on, unless one is named, and taken back when the service restored it live), and every artifact of this computer shared anywhere or on one site. |
+| `shares` (GET `id`), `shares.facts`, `shares.start`, `shares.update`, `shares.settings`, `shares.stop`, `shares.refresh`, `shares.list` | An artifact's shares on every site that is on, plus the ones that linger on sites turned off (`SharesView`); what the first-share question says; start, update (a new revision, or sync now), settings (`auto`, `allow_copy`, `expires_in`, a dashboard's `data`, and for `local` the general access and links), stop, read again (a snapshot the service took down too: on the site it was on, unless one is named, and taken back when the service restored it live), and every artifact of this computer shared anywhere or on one site. |
 
 A site turned off (`sharing.sites.<name>.enabled: false`) answers 403 `site_disabled` to everything but `shares`,
 `shares.stop` and `shares.refresh`, so what was shared before can always be seen and stopped; an unknown site is 404

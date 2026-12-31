@@ -50,7 +50,7 @@ const NODE_ONLY_PLUGIN_TESTS = [
 ];
 
 /** The core suites run against the Worker, and how many of their tests pass at least. */
-const CORE_SUITES: Record<string, number> = { 'app-security': 10, 'app-share': 10, 'app-roles': 10, 'plugins-host': 10, 'plugins-recheck': 6, 'admin-audit': 1, 'app-admin-sessions': 3, 'app-access': 1, 'app-folders': 7, 'app-folders-cost': 1, 'app-folders-api': 4, 'app-default-folder': 2, 'app-folders-share': 8, 'app-folder-page': 7, 'app-folder-guests': 7, 'app-site-media': 10 };
+const CORE_SUITES: Record<string, number> = { 'app-security': 10, 'app-share': 10, 'app-roles': 10, 'plugins-host': 10, 'plugins-recheck': 6, 'admin-audit': 1, 'app-admin-sessions': 3, 'app-access': 1, 'app-folders': 7, 'app-folders-cost': 1, 'app-folders-api': 4, 'app-default-folder': 2, 'app-folders-share': 8, 'app-folder-page': 7, 'app-folder-guests': 7, 'app-site-media': 10, 'app-thumbnails': 7 };
 const CORE_CONCURRENCY = Math.min(6, Math.max(2, availableParallelism()));
 /** Side by side on a Windows CI runner a suite takes more than two minutes. */
 const CORE_TIMEOUT_MS = process.platform === 'win32' ? 360_000 : 120_000;
@@ -92,7 +92,7 @@ describe("the core's app suites pass against the Worker", { concurrency: CORE_CO
   }
 });
 
-test("the Worker's router has the core's routes, the Link and connected-app routes, the import route first (its cap), and the site type routes only with pages", () => {
+test("the Worker's router has the core's routes, the Link and connected-app routes, the import route first (its cap), and the site type routes only where published types run", () => {
   const app = appRouter().routes().map((r) => `${r.method} ${r.pattern}`);
   const agents = connectedAppRoutes(new Router()).routes().map((r) => `${r.method} ${r.pattern}`);
   const site = { hub: { stream: async () => new Response() }, build: { version: '0.0.0-test' } } as unknown as Site;
@@ -111,11 +111,16 @@ test("the Worker's router has the core's routes, the Link and connected-app rout
   assert.ok(types.length >= 6, types.join(', '));
   assert.deepEqual(types.filter((route) => product.includes(route)), [], 'no site type route without pages');
 
-  // While the site runs pages: every core route and every site type route, the package route the Worker's own first.
-  const paged = productRouter({ ...site, pages: { network: 'self', build: { types: [] } } } as unknown as Site).routes().map((r) => `${r.method} ${r.pattern}`);
+  // Pages on one domain (`OA_SAME_SITE_PAGES`): still none of them.
+  const pages = { network: 'self', build: { types: [] } };
+  const oneDomain = productRouter({ ...site, pages, runsTypes: false } as unknown as Site).routes().map((r) => `${r.method} ${r.pattern}`);
+  assert.deepEqual(types.filter((route) => oneDomain.includes(route)), [], 'no site type route with pages on one domain');
+
+  // While the site runs published types: every core route and every site type route, the package route the Worker's own first.
+  const paged = productRouter({ ...site, pages, runsTypes: true } as unknown as Site).routes().map((r) => `${r.method} ${r.pattern}`);
   const withTypes = new Set([...core, ...types]);
   assert.deepEqual([...withTypes].filter((route) => !paged.includes(route)), [], 'every core route and site type route is served');
-  assert.deepEqual([...new Set(paged)].filter((route) => !withTypes.has(route) && !link(route)).sort(), [`POST ${ADMIN_LINK_TOKENS_PATH}`, `POST ${ADMIN_LINK_TOKENS_REVOKE_PATH}`], 'nothing else is added with pages');
+  assert.deepEqual([...new Set(paged)].filter((route) => !withTypes.has(route) && !link(route)).sort(), [`POST ${ADMIN_LINK_TOKENS_PATH}`, `POST ${ADMIN_LINK_TOKENS_REVOKE_PATH}`], 'nothing else is added with them');
   const pkg = `GET ${siteTypeApiPath(SITE_TYPE_ROUTES.package)}`;
   assert.ok(types.includes(pkg));
   assert.ok(paged.indexOf(pkg) < paged.lastIndexOf(pkg), "the Worker's streamed package route is matched before the core's");
@@ -197,12 +202,13 @@ test('while the site runs pages: the type page, the site API with its SKILL.md, 
   }
 });
 
-test('without pages there is no published type API or type page, and only one-domain admins get the built-in list', async () => {
+test('without pages, or with pages on one domain, there is no published type API or type page; one-domain admins get the built-in list', async () => {
   const same = { OA_APP_ORIGIN: 'http://app.oa.localhost:4900', OA_CONTENT_ORIGIN: 'http://{id}.oa.localhost:4900', OA_CONTENT_SAME_SITE: 'true' };
-  for (const [name, options] of [['no frames', {}], ['one site', { frames: FRAMES, env: same }]] as const) {
+  const withPages = 'one site with pages';
+  for (const [name, options] of [['no frames', {}], ['one site', { frames: FRAMES, env: same }], [withPages, { frames: FRAMES, env: { ...same, OA_SAME_SITE_PAGES: 'true' } }]] as const) {
     const app = await makeApp(options);
     try {
-      assert.equal(app.site.pages, null, name);
+      assert.equal(app.site.pages !== null, name === withPages, name);
       assert.equal(app.ctx.siteTypes, undefined, name);
       assert.equal(cloudflareMcpServices(app.site, app.ctx, { list: () => [], has: () => false } as never).siteTypes, undefined, name);
       const ada = await app.person('Ada');
@@ -215,7 +221,8 @@ test('without pages there is no published type API or type page, and only one-do
       const admin = await app.person('Admin', 'admin@example.com', { siteRole: 'admin' });
       const cloud = bootIn(await (await app.fetch('/', { cookie: admin.cookie, headers: nav })).text()).cloud!;
       assert.equal(cloud.siteTypes, undefined, name);
-      assert.equal(!!cloud.builtinTypes, name === 'one site', name);
+      assert.equal(!!cloud.builtinTypes, name !== 'no frames', name);
+      assert.equal(!!cloud.builtinTypes?.some(({ id }) => id === 'page'), name === withPages, name);
     } finally {
       await app.close();
     }

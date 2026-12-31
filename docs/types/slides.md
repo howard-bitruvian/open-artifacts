@@ -39,7 +39,7 @@
 /open-artifacts slides a 10-slide Q3 engineering review in 4:3 using our Acme design system
 ```
 
-Or start with no agent: on the home page, click the **Slides** tile under **Make something new** (rename it later from its card). A deck with no slides opens on **Start your deck**: choose a first slide (Title, Bullets, Image + caption, Blank, or a design system's own), or ask the agent. While that is the deck's only slide, a **Change layout** row under it swaps it for another layout and keeps what you typed into its first text. Ask the agent then and it fills in your slide, keeping the heading you typed. What you **Send to agent** waits until a session takes the deck.
+Or start with no agent: on the home page, pick **Slides** in the **New** menu (rename it later from its card). A deck with no slides opens on **Start your deck**: choose a first slide (Title, Bullets, Image + caption, Blank, or a design system's own), or ask the agent. While that is the deck's only slide, a **Change layout** row under it swaps it for another layout and keeps what you typed into its first text. Ask the agent then and it fills in your slide, keeping the heading you typed. What you **Send to agent** waits until a session takes the deck.
 
 ### Edit, review & export
 - **Direct edits**: Click text to edit inline, drag cards in a row or column to reorder them, rearrange slides in the left rail or section overview, and open speaker notes at the bottom.
@@ -58,7 +58,7 @@ Or start with no agent: on the home page, click the **Slides** tile under **Make
 - **Request changes from your agent**: Pin a comment on a slide (e.g. *"simplify this comparison table into 3 bullets"*), then click **Send to agent**.
 - **Live updates**: Slides your agent writes appear in place. If the connection drops, what changed meanwhile is merged once it is back.
 - A copied link like `#slide-~route` follows its slide. Append `.only` for a presentation without the editing controls. To link to whichever slide occupies the third position, use `#slide-3`. A link copied while viewing history can point to a saved version.
-- Click the zoom percentage to zoom in or out, fit the slide, zoom to the selection or see it at 100%. You can zoom out below the size that fits. Pinching over the floating controls zooms the current slide or the Canvas view. The controls stay the same size, including the marking tools in comment mode. Pinching over the title bar has no effect.
+- Click the zoom percentage to zoom in or out, fit the slide, zoom to the selection or see it at 100%. You can zoom out below the size that fits. Pinching over the floating controls zooms the current slide or the Canvas view. The controls stay the same size, including the marking tools in comment mode and an open comment. Pinching anywhere else in the editor, such as the title bar, the thumbnails, **Properties**, a menu or **All comments**, has no effect. While you present, a pinch enlarges the page as usual.
 - Open **Share → Export** (or **Download**, in an editor opened on its own) to save the current slide as PNG or the presentation as PDF, HTML or PowerPoint. **Print…** places one slide on each page. Use **Cancel export** to stop a running download.
 - Choose **Current fonts** for editable PowerPoint slides with eligible fonts embedded where possible. **Basic fonts** substitutes common faces. **Slides as pictures** keeps each slide as one image. Check the conversion details for anything that changed. A standalone HTML deck plays local media offline. Videos that link to another site still need that site.
 - After a break in the connection, the editor retries saving. If a slide has changed on disk, compare the available versions before choosing which edits to keep.
@@ -72,7 +72,7 @@ open-artifacts import https://claude.ai/artifact/<id>                      # int
 open-artifacts import https://claude.ai/artifact/<id> --folder ./pitch     # into a folder of your choice
 ```
 
-Without an agent, paste the link into **Import from link…** in the home page's **+** menu (`open-artifacts open`; in
+Without an agent, paste the link into **Import from link…** in the home page's **New** menu (`open-artifacts open`; in
 Open Artifacts Desktop the tab bar's **+** menu, or **File > Import from Link…**) and choose **Make a copy**: the copy goes into your Open Artifacts folder and
 opens. When it leaves an upload out, the dialog says which before the copy opens, and **Open** opens it. Another kind
 of claude.ai artifact is refused in the dialog, which says how to bring a Claude doc, sheet, whiteboard or dashboard over instead.

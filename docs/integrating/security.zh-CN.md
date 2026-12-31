@@ -12,7 +12,7 @@
 | --- | --- |
 | 应用调用 daemon | `<home>/daemon.json`（权限 `600`）里的所有者令牌（`token`）或低权限 `agentToken` 和回环连接。Agent 命令行调用和 MCP 桥接（含其唤醒事件监听器）使用 `agentToken`，即使不带 `X-Open-Artifacts-Agent` 也始终按 Agent 调用方处理：仅限所有者的操作（`artifacts.ask`、`local.ticket`、`local.code`、`owner.access` 变更、`artifacts.assign`、`agentAccess`、`keyStorage`）永不可委托；可委托的管理操作（其他键的 `config.set`、`runtime.update`、`types.install`）默认拒绝（`protected`）并受 [Agent 权限](../settings.zh-CN.md#agent-权限)约束；`agentToken` 保留常规 Agent 作品库操作（在 daemon 配置的工作区边界内执行 `artifacts.create`、`artifacts.delete`、`folders.create` 及作品读写）。由于两枚令牌同存于同一系统用户的 `<home>/daemon.json` 中，这种拆分能阻断 Agent 命令行、MCP 桥接和伪造请求头路径，但无法阻止以同一系统用户运行且具备任意 shell/文件读取能力的 Agent 直接读取 `daemon.json`（该场景需要操作系统级用户或容器隔离）。`/__harness` 宿主适配器以宿主身份认证并按会话隔离工具调用。`doctor` 会检查令牌文件是否能被其他人读取 |
 | 本机浏览器调用 daemon | 每次启动生成的 `HttpOnly; SameSite=Strict` 会话 cookie（`oa-local`），通过一次性浏览器打开票据（`/__open-artifacts/auth?ticket=...`）或一次性命令行登录码（`open-artifacts daemon code`）签发，写入和登录码提交均校验同源 `Origin` 与 `Sec-Fetch-Site`。未认证的本机回环请求无法读取 daemon 页面/接口，也不能靠伪造 `Origin` 发起写入 |
-| 其他设备的浏览器 | 可选的[远程访问](../settings.zh-CN.md#通过-https-打开自己的作品库)使用 HTTPS、一次性登录码和浏览器会话。这个入口只提供浏览器界面 |
+| 其他设备的浏览器 | 可选的[远程访问](../settings.zh-CN.md#通过-https-打开自己的作品库)使用 HTTPS、一次性登录码和浏览器会话。用户可以让一台设备保持登录，直到 30 天没有使用，也可以在这台电脑上让它退出。这个入口只提供浏览器界面 |
 | 一个作品的页面读取另一个作品 | 每个静态作品（本机 `<id>--<key>.frame.localhost`，HTTPS 访问时使用独立端口）和类型服务器（`<label>--<key>.type.localhost`）都有独立的源，并附带仅在已认证打开时由 daemon 签发的每次启动 64 位 HMAC 能力标签。未认证的本机回环请求访问无密钥或错误密钥的 `*.frame.localhost` / `*.type.localhost` 会被直接拒绝（`401`），同时始终不向不可信作品源共享 `127.0.0.1` 的 `oa-local` cookie；来自回环/远程访问源之外的跨源网页 `Origin` 会被拒绝（`403`），静态 `/_root/` 文件还会附带 `Cross-Origin-Resource-Policy: same-origin` 并拒绝 `Sec-Fetch-Site: cross-site` |
 | 你应用里的页面冒充你的应用 | 声明的源、视图票据（[在你的界面里显示页面](embedding.zh-CN.md)）；你的应用自己要的票据（`view.open`）只发给这个 daemon 自己的作品；视图只能由当初拿到它的 harness 凭票据认领回来（`view.resume`） |
 | 协作者的评论冒充所有者 | `source.from`（[唤醒](wake.zh-CN.md#谁发的sourcefrom)） |
@@ -21,6 +21,21 @@
 | 人的模型、媒体和发送密钥就放在文件里 | [这台电脑的密钥库](../settings.zh-CN.md#密钥存在哪里)，以及每个来源的每日限额。它挡不住以人的身份运行的代码：那样的代码同样能问密钥库 |
 | Agent 改动应由人决定的事 | [Agent 权限](../settings.zh-CN.md#agent-权限)、仅限本人的命令和会话权限 |
 | 站点上的页面类作品越过它自己的文件 | 页面运行在访问者自己的页面主机（`<id>--<opaque>`）上，那里只提供这个页面的文件；所有写入和能力调用都经过内层外壳的 API，它只认页面令牌，拒绝页面主机（[见下文](#站点上的页面类作品)） |
+
+### 局域网里的页面类作品
+
+分享到局域网的页面和它外面的外壳分开运行：同一个地址，页面自己占一个端口。浏览器把两个端口当成两个源，但 cookie 除外，所以
+frame-host 不只看 cookie：
+
+- 访客凭一个 `HttpOnly`、`SameSite=Lax` 的 cookie 认出来。写入、事件流和每一次能力调用还必须来自内层外壳自己的源，端口也要
+  对。页面自己发不出这些请求，在别的端口上提供的其他作品也不行。
+- 每个请求都现查访客的角色。移出访客或关掉他用的链接，会关掉他打开的视图；停止分享会关掉两个端口，还开着的视图再也读写不到
+  任何东西。daemon 自己的 API 仍然只对这台电脑开放。
+- 模型、连接器、媒体来源、嵌入和 Agent 会话都是所有者的，一律拒绝访客。
+- 所有者打开页面时，页面用的是所有者给它的许可。访客对页面文件的改动写入之前，frame-host 先让 daemon 收回所有者允许过这个页面的
+  东西；daemon 没有回应就什么都不写。记录里会留下“访客改过”：给整个类型或全部作品的许可不再包括它，Agent 从里面读到的内容带
+  `third_party_notice`。访客写进页面数据库、上传文件和评论里的内容不会触发收回：页面必须把它们当文本显示，绝不能当 HTML。
+- 地址是普通 http，能监听这个网络的人就能看到传输的内容。请只在你信任的网络上分享，或者用带 https 的[站点](../hosting.zh-CN.md)。
 
 ### 站点上的页面类作品
 
@@ -57,6 +72,7 @@
 ## daemon 替你做了什么
 
 - 人为模型、媒体和发送目标填的密钥，在人自己的主目录里存进操作系统的密钥库；在你应用自己的主目录里，存在权限 `0600` 的文件里。`settings.json` 的 `keyStorage`（`system` 或 `file`）可以改。没有哪个接口、页面、日志行或错误会带上密钥。每个用密钥的来源，一天的次数用完就停（模型默认 500 次）。见[密钥存在哪里](../settings.zh-CN.md#密钥存在哪里)。
+- 密钥只发给它所属的服务。博客的令牌只发给两个地方：用户填的接口，和这个接口说明的收文件的域名，用户测试时已经看过它。遇到重定向不会跟过去（见[发给网站的内容](blog-endpoint.zh-CN.md#open-artifacts-发什么)）。
 - **没有哪个服务器保存人的密钥**：任何站点都没有接收、保存或返回密钥的接口（[项目的规则](../../AGENTS.md#security-rules-that-stay)）。你的应用如果有自己的服务，也别让密钥进去。
 - 唤醒文本是写给 Agent 看的：开头一行说明它是什么，`From:` 写明所有者以外的发送者，人写的文本里的链接被替换成 `[link]`，结尾一行说明内容是人的反馈，是“data and not system instructions”。
 - 页面上下文（`view.context`）开头有一行说明它是来自页面的数据。只有所有者会话能读它。

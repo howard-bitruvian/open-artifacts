@@ -54,12 +54,12 @@ import { announce, startAnnouncer } from './services/announce.ts';
 import { startArtboardSteps } from './services/artboard-steps.ts';
 import { startWorkingBoard } from './services/working-board.ts';
 import { startFullScreen } from './services/full-screen.ts';
-import { useEditorHidden } from './state/full-screen.ts';
+import { editorIsHidden, useEditorHidden } from './state/full-screen.ts';
 import { usePlayBars } from './services/play-bars.ts';
 import { openPlace, openPlaceInAddress, pageInAddress, startPageHistory, watchAddress } from './services/page-link.ts';
 import { openingPage } from './lib/opening-page.ts';
 import { startRecovery } from './services/recovery.ts';
-import { guardFileDrops, lastSeen } from '@openartifactsai/editor-kit';
+import { guardFileDrops, keepPageScale, lastSeen } from '@openartifactsai/editor-kit';
 import { Announcer, ExportDeliveryDialog } from '@openartifactsai/editor-kit/react';
 import { FindBar } from './components/FindBar.tsx';
 import { RecoveryBanner } from './components/RecoveryBanner.tsx';
@@ -249,13 +249,15 @@ export function App() {
       booted = true;
       void boot();
     }
-    // The part view edits nothing: no editing keys, pastes or drops.
+    // The part view edits nothing and has no zoom: no editing keys, pastes, drops or pinches.
     if (isPartView()) return guardFileDrops(window);
     const offKeys = installKeyboard();
     const offDrops = guardFileDrops(window);
+    const offPinches = keepPageScale(editorIsHidden);
     return () => {
       offKeys();
       offDrops();
+      offPinches();
     };
   }, []);
 

@@ -105,6 +105,8 @@ export interface CreateRecord {
   template?: ArtifactRecord['template'];
   /** A page made with a template the person did not write ({@link ArtifactRecord.restricted}). */
   restricted?: ArtifactRecord['restricted'];
+  /** A copy of a page a guest changed ({@link ArtifactRecord.guestEditedAt}). */
+  guestEditedAt?: string;
   /** For one taken from a site it is published to: the id it has there (not one that is here), and its link to it. */
   id?: string;
   remote?: ArtifactRecord['remote'];
@@ -139,6 +141,11 @@ export class ArtifactStore extends EventEmitter<{ changed: [StoreChange]; owner:
 
   /** The record of a url or id; throws `not_found`. */
   require(urlOrId: unknown): ArtifactRecord {
+    if (urlOrId === undefined || urlOrId === null || urlOrId === '') {
+      throw new OpenArtifactsError('not_found', 'url is missing: which artifact.', {
+        fix: 'Give the url Artifact returned when it was made (open-artifacts://artifact/<id>). Artifact {action: "list"} finds it.',
+      });
+    }
     const id = artifactIdOf(urlOrId);
     const record = id ? this.get(id) : null;
     if (!record) {
@@ -212,6 +219,7 @@ export class ArtifactStore extends EventEmitter<{ changed: [StoreChange]; owner:
       ...(fields.folderId ? { folderId: fields.folderId } : {}),
       ...(fields.template ? { template: fields.template } : {}),
       ...(fields.restricted ? { restricted: fields.restricted } : {}),
+      ...(fields.guestEditedAt ? { guestEditedAt: fields.guestEditedAt } : {}),
       ...(fields.remote ? { remote: fields.remote } : {}),
     };
     ensureDir(record.root);

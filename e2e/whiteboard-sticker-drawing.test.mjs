@@ -8,14 +8,17 @@
 // sticker, and it is saved with its strokes. Back in the picker it leads the grid and is found by its title. A word
 // the model will not draw says so.
 //
-// Stickers are printed in one look: an indigo line, and colour a little down and to the right of it. The icon stickers
-// of the picker, the placeholder and a drawn sticker all show it; a pixel sticker is round beads.
+// Stickers come in one look, cut paper: flat shapes of colour with no line round them, and a darker edge below the
+// picture. The icon stickers of the picker and a drawn sticker show it; a pixel sticker is round beads.
+//
+// The button beside the search opens a menu of the two packs, Icons and Emoji. Picking the current pack or pressing
+// Escape only closes the menu; another pack resets the search; the picker stays open throughout.
 //
 // Then the picker's keys and the touch screen: Escape stops a drawing, a held Enter and an input method's Enter do not
 // use or redraw one, a closed picker keeps its drawing, and on a touch screen a drawing leaves the focus alone.
 //
 // OA_E2E_SHOTS=<folder> saves screenshots (01-offer.png, 02-drawn.png, 03-redrawn.png, 04-placed.png, 05-cannot.png,
-// 06-pixels.png, 07-touch.png).
+// 06-pixels.png, 07-touch.png, 08-icon-placed.png, 09-pack-menu.png).
 //
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -32,9 +35,16 @@ const KEY = 'sk-e2e-whiteboard-3b7e19c4a0';
 const WORD = 'zorblax';
 const CHANGE = 'give it a hat';
 const shots = screenshots();
-/** The line plate of every sticker picture, and the blue a shape marked `b` is printed in. */
+/** The dark indigo of eyes, details and bead outlines; the blue a shape marked `b` is cut from and the tone of its edge; the red of the heart and its edge. */
 const INK = '#1F2F6B';
 const BLUE = '#3D8BFD';
+const BLUE_EDGE = '#1D5FD8';
+const RED = '#F2555A';
+const RED_EDGE = '#CB3039';
+/** The paths of a sticker picture: `fill <colour>` for an area, `line <colour>` for a line. */
+const pathsOf = (svg) => `[...${svg}.querySelectorAll('path')].map(p => p.hasAttribute('data-ink') ? 'line ' + p.getAttribute('stroke') : 'fill ' + p.getAttribute('fill'))`;
+/** A heart cut from red paper: its darker edge, then the shape, each an area and the line that rounds it. */
+const PAPER_HEART = [`fill ${RED_EDGE}`, `line ${RED_EDGE}`, `fill ${RED}`, `line ${RED}`];
 
 function skip() {
   if (browserOff || !findChrome()) return 'no browser (E2E_BROWSER=0 or no Chrome)';
@@ -168,14 +178,10 @@ describe('the agent draws a sticker on a whiteboard', { skip: skip() }, () => {
 
     await clickBoard(page, `document.querySelector('[aria-label="Board tools"] button[aria-label="Stickers"]')`, 'the Stickers button');
     await until(() => inBoard(page, `${search}?.getAttribute('aria-label') === 'Search or make a sticker'`), 10000, 'the picker to offer making a sticker');
-    // The icon stickers are printed in the same look as a drawn one: colour first, the indigo line over it.
+    // The icon stickers are cut from paper as a drawn one is: a darker edge, then the shape, with no outline.
     const icon = `document.querySelector('.wb-sticker-icon[data-icon="heart"] svg')`;
     await until(() => inBoard(page, `!!${icon}`), 5000, 'the heart icon sticker');
-    assert.deepEqual(
-      await inBoard(page, `[...${icon}.querySelectorAll('path')].map(p => p.hasAttribute('data-ink') ? 'line ' + p.getAttribute('stroke') : 'colour')`),
-      ['colour', `line ${INK}`],
-      'the heart is a colour plate under an indigo line',
-    );
+    assert.deepEqual(await inBoard(page, pathsOf(icon)), PAPER_HEART, 'the heart is red paper over its darker edge, with no outline');
     assert.equal(await inBoard(page, `document.querySelectorAll('.wb-sticker-icon svg.lucide').length`), 0, 'no icon sticker is a plain line icon');
     const make = `document.querySelector('[aria-label="Make your own sticker"]')`;
     await clickBoard(page, make, 'the make-your-own button');
@@ -188,7 +194,10 @@ describe('the agent draws a sticker on a whiteboard', { skip: skip() }, () => {
     await page.type(WORD);
     await until(() => inBoard(page, `!!(${button('Make this sticker')}) && /No matching stickers/.test(document.body.textContent)`), 5000, 'the stage to offer making the word');
     assert.equal(await inBoard(page, `!!document.querySelector('[data-sticker-stage] .wb-sticker-placeholder')`), true, 'the stage shows the placeholder');
-    assert.equal(await inBoard(page, `document.querySelector('[data-sticker-stage] .wb-sticker-placeholder [data-ink]')?.getAttribute('stroke')`), INK, 'the placeholder is drawn with the line of the set');
+    // The placeholder is cut the same way: a blue card, a pale one set off in front of it, and a dark dot on that one.
+    const placeholder = await inBoard(page, pathsOf(`document.querySelector('[data-sticker-stage] .wb-sticker-placeholder')`));
+    assert.deepEqual(placeholder.slice(-6), [`fill ${BLUE}`, `line ${BLUE}`, 'fill #BBD9FF', 'line #BBD9FF', `fill ${INK}`, `line ${INK}`], 'the placeholder is two cards of paper and a dot');
+    assert.equal(placeholder[0], `fill ${BLUE_EDGE}`, 'over their darker edge');
     await shots(page, '01-offer.png');
 
     // Enter asks; the Shell asks the person first.
@@ -213,14 +222,14 @@ describe('the agent draws a sticker on a whiteboard', { skip: skip() }, () => {
     assert.equal(first.model, 'fake-default', 'the default model, at low effort');
     assert.equal(first.headers.authorization, `Bearer ${KEY}`);
     assert.ok(messagesOf(first.body).join('\n').includes(`"${WORD}"`), 'the word reaches the model');
-    // The face is printed as paper, its blue a little off, then the line; the two eyes are bare lines.
+    // The face is blue paper over its darker edge, with no outline; the two eyes, bare lines on it, are dark indigo.
     assert.deepEqual(
-      await inBoard(page, `[...document.querySelectorAll('[data-sticker-paper] .wb-sticker-drawn path')].map(p => p.hasAttribute('data-ink') ? 'line ' + p.getAttribute('stroke') : 'fill ' + p.getAttribute('fill'))`),
-      ['fill #FFFFFF', `fill ${BLUE}`, `line ${INK}`, `line ${INK}`, `line ${INK}`],
-      'the drawn sticker is a two-plate print',
+      await inBoard(page, pathsOf(`document.querySelector('[data-sticker-paper] .wb-sticker-drawn')`)),
+      [`fill ${BLUE_EDGE}`, `line ${BLUE_EDGE}`, `fill ${BLUE}`, `line ${BLUE}`, `line ${INK}`, `line ${INK}`],
+      'the drawn sticker is cut paper',
     );
-    const offset = await inBoard(page, `(([paper, plate]) => { const at = p => p.getAttribute('d').match(/^M([\\d.]+) ([\\d.]+)/).slice(1).map(Number); const [a, b] = [at(paper), at(plate)]; return [b[0] - a[0], b[1] - a[1]].map(v => Math.round(v * 10) / 10); })(document.querySelectorAll('[data-sticker-paper] .wb-sticker-drawn [data-fill]'))`);
-    assert.deepEqual(offset, [3.2, 3.2], 'the colour sits down and to the right of its line');
+    const offset = await inBoard(page, `(([edge, shape]) => { const at = p => p.getAttribute('d').match(/^M([\\d.]+) ([\\d.]+)/).slice(1).map(Number); const [a, b] = [at(edge), at(shape)]; return [a[0] - b[0], a[1] - b[1]].map(v => Math.round(v * 10) / 10); })(document.querySelectorAll('[data-sticker-paper] .wb-sticker-drawn [data-fill]'))`);
+    assert.deepEqual(offset, [0, 3.4], 'the edge shows straight below the shape');
     await shots(page, '02-drawn.png');
 
     // A typed change: Redraw takes the lead, and Enter redraws from the last answer.
@@ -272,10 +281,59 @@ describe('the agent draws a sticker on a whiteboard', { skip: skip() }, () => {
     await until(() => inBoard(page, `(${announced}) === 'The agent couldn’t draw that one. Try another word.'`), 3000, 'the failure to be announced');
     await shots(page, '05-cannot.png');
 
+    // The pack button names the current pack and opens a menu of both.
+    const packButton = `document.querySelector('button[aria-label^="Sticker pack: "]')`;
+    const packRow = name => `[...document.querySelectorAll('[role=menuitemradio]')].find(r => r.lastElementChild.textContent === '${name}')`;
+    const menuOpen = `!!document.querySelector('[role=menuitemradio]')`;
+    const stickerToolUp = `document.querySelector('[aria-label="Board tools"] button[aria-label="Stickers"]')?.getAttribute('aria-pressed') === 'true'`;
+    /** The menu is closed on this pack, the focus is back on its button, and the picker is still there. */
+    const packIs = async name => {
+      await until(() => inBoard(page, `!(${menuOpen}) && ${packButton}?.getAttribute('aria-label') === 'Sticker pack: ${name}' && document.activeElement === ${packButton}`), 5000, `the menu to close on ${name}, with the focus back on its button`);
+      assert.equal(await inBoard(page, `!!${search} && ${stickerToolUp}`), true, 'the picker stays open and the Sticker tool up');
+    };
+    const openWithEnter = async () => {
+      await page.press('Enter');
+      await until(() => inBoard(page, `document.activeElement?.getAttribute('role') === 'menuitemradio' && ${STILL}`), 5000, 'Enter to open the menu with the focus on a row');
+    };
+    assert.deepEqual(await inBoard(page, `[${packButton}?.getAttribute('aria-label'), ${packButton}?.getAttribute('aria-haspopup')]`), ['Sticker pack: Icons', 'menu'], 'the button names the pack and opens a menu');
+    await clickBoard(page, packButton, 'the pack button');
+    await until(() => inBoard(page, `${menuOpen} && ${STILL}`), 5000, 'the menu of packs');
+    assert.deepEqual(
+      await inBoard(page, `[...document.querySelectorAll('[role=group][aria-label="Sticker packs"] [role=menuitemradio]')].map(r => [r.querySelector(':scope > :last-child').textContent, r.getAttribute('aria-checked')])`),
+      [['Icons', 'true'], ['Emoji', 'false']],
+      'two packs, Icons the current one',
+    );
+    const samples = await inBoard(page, `[${packButton}, ...document.querySelectorAll('[role=menuitemradio]')].map(e => { const r = e.querySelector('.wb-sticker-art').getBoundingClientRect(); return [r.width, r.height]; })`);
+    assert.deepEqual(samples, [[20, 20], [20, 20], [20, 20]], 'the samples are 20 px in the button and in the rows');
+    assert.deepEqual(await inBoard(page, `[${packButton}, ${packRow('Icons')}].map(e => { const r = e.querySelector('.wb-sticker-icon svg').getBoundingClientRect(); return [r.width, r.height]; })`), [[20, 20], [20, 20]], 'and so are their pictures');
+    await shots(page, '09-pack-menu.png');
+
+    // The current pack again, and Escape, only close the menu: the typed text and the picker stay.
+    const asked = ctx.fake.requests.length;
+    await clickBoard(page, packRow('Icons'), 'Icons');
+    await packIs('Icons');
+    assert.equal(await inBoard(page, `${search}.value`), 'qwertyuiop', 'picking the current pack keeps the text');
+    await openWithEnter();
+    await page.press('Escape');
+    await packIs('Icons');
+    assert.equal(await inBoard(page, `${search}.value`), 'qwertyuiop', 'Escape in the menu keeps the text');
+
+    // Another pack with the mouse, then back and forth with the keyboard.
+    await clickBoard(page, packButton, 'the pack button again');
+    await clickBoard(page, packRow('Emoji'), 'Emoji');
+    await packIs('Emoji');
+    assert.equal(await inBoard(page, `${search}.value`), '', 'another pack resets the search');
+    assert.equal(await inBoard(page, `!!document.querySelector('[role=group][aria-label^="Emoji: "]') && !document.querySelector('[role=group][aria-label^="Icons: "]')`), true, 'the grid shows the Emoji pack');
+    for (const [key, name] of [['Home', 'Icons'], ['ArrowDown', 'Emoji']]) {
+      await openWithEnter();
+      await page.press(key);
+      await until(() => inBoard(page, `document.activeElement === ${packRow(name)}`), 5000, `${key} to reach ${name}`);
+      await page.press('Enter');
+      await packIs(name);
+    }
+    assert.equal(ctx.fake.requests.length, asked, 'no key of the menu starts a drawing');
+
     // The Emoji pack asks for pixels.
-    const emojiTab = `[...document.querySelectorAll('[role=tab]')].find(t => t.textContent.trim() === 'Emoji')`;
-    await clickBoard(page, emojiTab, 'the Emoji tab');
-    await until(() => inBoard(page, `(${emojiTab})?.getAttribute('aria-selected') === 'true' && ${search}?.value === ''`), 5000, 'the Emoji pack to open and reset the search');
     await clickBoard(page, search, 'the search field once more');
     await until(() => inBoard(page, `document.activeElement === ${search}`), 5000, 'focus in the Emoji search field');
     await page.type('blipnoodle');
@@ -428,11 +486,7 @@ describe('the agent draws a sticker on a whiteboard', { skip: skip() }, () => {
     await page.click(at[0] - 160, at[1] + 120);
     await until(() => savedStickers().find(e => e.art === 'icon-heart'), 10000, 'the heart to be saved');
     await until(async () => (await phases('__placedPhases')).join() === 'still,arrive,move,still' || (await phases('__placedPhases')).join() === 'arrive,move,still', 8000, `the placed heart to draw itself in and beat (it went ${JSON.stringify(await phases('__placedPhases'))})`);
-    assert.deepEqual(
-      await inBoard(page, `[...${placed}.querySelectorAll('path')].map(p => p.hasAttribute('data-ink') ? 'line ' + p.getAttribute('stroke') : 'colour')`),
-      ['colour', `line ${INK}`],
-      'on the board it is the same print',
-    );
+    assert.deepEqual(await inBoard(page, pathsOf(placed)), PAPER_HEART, 'on the board it is the same cut paper');
     await shots(page, '08-icon-placed.png');
 
     // The shared timer runs out: it beats again. (Thirteen seconds: a browser with no screen holds the page's clock

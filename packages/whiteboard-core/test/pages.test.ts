@@ -12,6 +12,7 @@ import {
   FIRST_PAGE_ID,
   boardPages,
   cleanPageName,
+  mapPageElements,
   normalizePages,
   pageContent,
   pageOf,
@@ -55,6 +56,32 @@ describe('pages: the stored form', () => {
     assert.equal(pageOf(board.content, 'a'), FIRST_PAGE_ID);
     assert.equal(pageOf(board.content, 'b'), 'p2');
     assert.equal(pageOf(board.content, 'd'), 'p2', 'the arrow has no page of its own written, and goes with b');
+  });
+
+  it('reads a sticker and a highlighter stroke on the page they say, let go of what is on another page', () => {
+    const on = { b: ['b', 200, 0, 220, 20], a: ['a', 0, 0, 220, 20] };
+    const sticker = { type: 'sticker', x: 220, y: 20, w: 40, h: 40, glyph: '👍' };
+    const stroke = { type: 'stroke', brush: 'highlighter', x: 220, y: 20, points: [0, 0, 30, 0], width: 12, color: 'yellow' };
+    const documents = twoPageDocuments();
+    const added: Record<string, DocumentValue> = {
+      here: { ...sticker, on: on.b, page: 'p2' },
+      strayed: { ...sticker, on: on.a, page: 'p2' },
+      first: { ...sticker, on: on.b },
+      marked: { ...stroke, on: on.a, page: 'p2' },
+      pointing: { type: 'arrow', from: 'strayed', to: 'b' },
+    };
+    for (const [id, value] of Object.entries(added)) documents.set(`elements/${id}`, value);
+    documents.set('board/meta', { v: 1, title: 'Plan', order: ['a', 'b', 'c', 'd', ...Object.keys(added)] });
+    const { content } = load(documents);
+    const read = (id: string) => {
+      const element = content.elements.find((each) => each.id === id);
+      return [pageOf(content, id), element?.type === 'sticker' || element?.type === 'stroke' ? element.on?.[0] : undefined];
+    };
+    assert.deepEqual(read('here'), ['p2', 'b'], 'on the same page it stays on it');
+    assert.deepEqual(read('strayed'), ['p2', undefined]);
+    assert.deepEqual(read('first'), [FIRST_PAGE_ID, undefined]);
+    assert.deepEqual(read('marked'), ['p2', undefined]);
+    assert.deepEqual(read('pointing'), ['p2', undefined], 'an arrow is where its first end is');
   });
 
   it('writes the same documents back that it read', () => {
@@ -149,6 +176,20 @@ describe('pages: one page at a time', () => {
     assert.deepEqual(pageContent(whole(), 'p2').elements.map((element) => element.id), ['b', 'c', 'd']);
     assert.deepEqual(pageContent(whole(), FIRST_PAGE_ID).elements.map((element) => element.id), ['a', 'e']);
     assert.equal(pageContent(whole(), 'p2').pages, undefined);
+  });
+
+  it('changes each page by itself, in the places its elements had', () => {
+    const content = whole();
+    const seen: Array<[string, string[]]> = [];
+    const turned = mapPageElements(content, (elements, page) => {
+      seen.push([page, elements.map((element) => element.id)]);
+      return page === 'p2' ? [...elements].reverse() : elements;
+    });
+    assert.deepEqual(seen, [['p1', ['a', 'e']], ['p2', ['b', 'c', 'd']]]);
+    assert.deepEqual(turned.map((element) => element.id), ['a', 'd', 'c', 'b', 'e']);
+    assert.equal(mapPageElements(content, (elements) => elements), content.elements, 'the same array when nothing changes');
+    const onePage = { elements: content.elements };
+    assert.equal(mapPageElements(onePage, (elements) => (assert.equal(elements, onePage.elements), elements)), onePage.elements);
   });
 
   it('puts a change back, new elements on the page they were made on, others where they were', () => {

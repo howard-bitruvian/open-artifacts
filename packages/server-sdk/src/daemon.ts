@@ -38,10 +38,12 @@ import {
 import type {
   FrameMcpState,
   PageMcpListResult,
+  PageMcpAppResource,
   PageMcpToolDescription,
   PageMcpToolResult,
   TypeApiMcpCallRequest,
   TypeApiMcpPageCallRequest,
+  TypeApiMcpPageAppRequest,
   TypeApiMcpPageDescribeRequest,
   TypeApiMcpPageToolsRequest,
   TypeApiMcpToolsResponse,
@@ -202,6 +204,15 @@ export class TypeApi {
   /** Reports a write: `author` is a viewer name, `guest:<name>` or `agent`. */
   touch(id: string, { author, paths, title }: Omit<TypeApiTouch, 'id'>): Promise<unknown> {
     const body: TypeApiTouch = { id, author, paths, ...(title ? { title } : {}) };
+    return this.call(TYPE_API_ROUTES.touch, { body });
+  }
+
+  /**
+   * Says, before the write, that a guest of the local network is about to change the page's files: the daemon takes back
+   * what the person allowed the page. Rejects when it could not: the write must not go ahead.
+   */
+  guestPublish(id: string, author: string): Promise<unknown> {
+    const body: TypeApiTouch = { id, author, paths: [], guestPublish: true };
     return this.call(TYPE_API_ROUTES.touch, { body });
   }
 
@@ -421,6 +432,11 @@ export class TypeApi {
   /** A page's `mcp.describeTool`. */
   mcpPageDescribe(body: TypeApiMcpPageDescribeRequest): Promise<PageMcpToolDescription> {
     return this.call<PageMcpToolDescription>(TYPE_API_ROUTES.mcpPageDescribe, { body, timeoutMs: 60_000 });
+  }
+
+  /** What a connector tool's app is made of, for a page that shows it. */
+  mcpPageApp(body: TypeApiMcpPageAppRequest): Promise<PageMcpAppResource> {
+    return this.call<PageMcpAppResource>(TYPE_API_ROUTES.mcpPageApp, { body, timeoutMs: 60_000 });
   }
 
   /** Whether each declared connector of a page is allowed (`permissions.state("mcp:<server>")`), never asking. */

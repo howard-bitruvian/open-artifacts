@@ -59,9 +59,9 @@ function folderOf(answer: { folder?: FolderView }): PageFolder {
 
 /**
  * The page's routes over the site's Library API (same-origin, JSON). A site makes no artifact from the home page (it
- * has its Upload), takes no thumbnail and opens nothing in a session: an artifact opens at its Shell's address. A
- * refusal throws a `RouteError` with the site's code, and with the error body's `preview` for a move that changes who
- * can open something (`move_preview_required`, `move_preview_stale`).
+ * has its Upload), takes no picture of one (a card shows what its page names) and opens nothing in a session: an
+ * artifact opens at its Shell's address. A refusal throws a `RouteError` with the site's code, and with the error
+ * body's `preview` for a move that changes who can open something (`move_preview_required`, `move_preview_stale`).
  */
 export function siteApi(options: SiteApiOptions): PageApi {
   const fetcher = options.fetcher ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
@@ -72,7 +72,7 @@ export function siteApi(options: SiteApiOptions): PageApi {
   return {
     async list() {
       const answer = await get<{ artifacts?: ArtifactView[] }>(LIBRARY_ROUTES.artifacts);
-      // No type tiles: a site's home page makes nothing of a type (its Upload brings artifacts in).
+      // No types: a site's home page makes nothing of a type (its Upload brings artifacts in).
       const artifacts = forHost(answer.artifacts ?? [], options.app?.()?.library ?? null).map(siteArtifact);
       listed = new Map(artifacts.map((a) => [a.id, a]));
       return { artifacts, types: [] };
@@ -212,6 +212,10 @@ export const SITE_WORDS: Readonly<Partial<Record<Key, MessageKey>>> = Object.fre
   'delete.moves': 'siteTrashBody',
   'delete.confirm': 'moveToTrash',
   'toast.deleted': 'movedToTrash',
+  'pick.deleteTitle': 'siteTrashManyTitle',
+  'pick.deleteMoves': 'siteTrashManyBody',
+  'pick.deleted': 'movedManyToTrash',
+  'pick.deletedSome': 'movedSomeToTrash',
   'empty.body': 'noArtifactsCloud',
 });
 

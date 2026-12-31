@@ -14,6 +14,8 @@ import {
   TOOL_DEFINITIONS,
   TOOL_DESCRIPTIONS,
   agentPrompt,
+  onDemandPrompt,
+  sessionPrompt,
   artifactIdOf,
   artifactUrl,
   errorBody,
@@ -260,6 +262,48 @@ test('agentPrompt: without the new fields, types are listed as before', () => {
   assert.equal(AGENT_PROMPT_VERSION, 10);
 });
 
+// An agent without the artifact tools was still told to use them (#234).
+test('onDemandPrompt: what Open Artifacts is, when to make one, and the tool to call first', () => {
+  const text = onDemandPrompt(AGENT_PROMPT, 'open_artifacts');
+  assert.match(text, /^<open_artifacts>\nOpen Artifacts makes artifacts: [^\n]*slides[^\n]*\n- \/open-artifacts <type or template>[^\n]*\n- [^\n]*Write no HTML or other file for it[^\n]*\n- Before [^\n]* call open_artifacts: it adds[^\n]*\n<\/open_artifacts>$/);
+  assert.doesNotMatch(text, /You make and change them with|making_artifacts|<comments>|<boundaries>|\{\{/);
+  assert.ok(text.length < 800, `${text.length} characters`);
+  // From a daemon that says it another way: this build's words.
+  assert.equal(onDemandPrompt('<open_artifacts>\nSomething else.\n</open_artifacts>', 'open_artifacts'), text);
+});
+
+test('sessionPrompt: a session is told only of the tools it has', () => {
+  const only = (...tools: string[]) => (name: string) => tools.includes(name);
+  const types = [{ id: 'slides', title: 'Slides', when: 'The person wants a deck.', offer: 'when they plan a talk.' }];
+  // What the daemon varies: its installed types, what agents may do without asking, cards, a site.
+  const prompts = [AGENT_PROMPT, agentPrompt({ types }), agentPrompt({ types, cards: true, builtins: ['slides'] }), agentPrompt({ types, agentAccess: 'full' }), agentPrompt({ types, hosted: true })];
+  for (const prompt of prompts) {
+    assert.equal(sessionPrompt(prompt, () => true), prompt);
+    assert.equal(sessionPrompt(prompt, () => false), '');
+
+    const maker = sessionPrompt(prompt, only('Artifact'));
+    assert.doesNotMatch(maker, /ArtifactData|ArtifactComments/);
+    assert.match(maker, /You make and change them with the Artifact tool\./);
+    assert.match(maker, /say in the conversation what you changed/);
+    // Nothing else is lost: the same lines but for those that named the other tools.
+    const kept = prompt.split('\n').filter((line) => !/ArtifactData|ArtifactComments|^- Answer only threads/.test(line));
+    assert.deepEqual(kept.filter((line) => !maker.split('\n').includes(line)), []);
+
+    const commenter = sessionPrompt(prompt, only('Artifact', 'ArtifactComments'));
+    assert.equal(commenter, prompt.replace('the Artifact, ArtifactData and ArtifactComments tools', 'the Artifact and ArtifactComments tools'));
+  }
+  const answerer = sessionPrompt(AGENT_PROMPT, only('ArtifactComments'));
+  assert.doesNotMatch(answerer, /\bArtifact \{|ArtifactData|quickstart/);
+  assert.match(answerer, /only the ArtifactComments tool: you cannot make, open, share or delete artifacts here/);
+  assert.match(answerer, /ArtifactComments \{action: "reply"/);
+  assert.match(answerer, /written by other people/);
+  assert.doesNotMatch(sessionPrompt(AGENT_PROMPT, only('ArtifactData')), /ArtifactComments|\bArtifact \{/);
+
+  // A daemon of another version may word its text another way: no tool the session lacks is named all the same.
+  const other = '<open_artifacts>\nUse Artifact, then answer with ArtifactComments.\n</open_artifacts>';
+  assert.equal(sessionPrompt(other, only('Artifact')), sessionPrompt(AGENT_PROMPT, only('Artifact')));
+});
+
 test('errors travel as code and message', () => {
   assert.deepEqual(errorBody(new OpenArtifactsError('not_found', 'No such artifact', { fix: 'Use list' })), {
     code: 'not_found',
@@ -299,6 +343,15 @@ test('thumbnailLinksInHtml: artifact-thumbnail links, light and dark, only relat
   }
   assert.deepEqual(thumbnailLinksInHtml(`${' '.repeat(9000)}<link rel="artifact-thumbnail" href="late.png">`), {});
   assert.deepEqual(thumbnailLinksInHtml('<link rel="artifact-thumbnail" media="print" href="p.png">'), {});
+});
+
+test('pageThumbnailFile: a PNG or JPEG of the artifact, by its path there', async () => {
+  const { pageThumbnailFile } = await import('../src/title-from.ts');
+  assert.deepEqual(pageThumbnailFile('thumb.png'), { path: 'thumb.png', type: 'image/png' });
+  assert.deepEqual(pageThumbnailFile('img//./My%20Dark.JPEG'), { path: 'img/My Dark.JPEG', type: 'image/jpeg' });
+  for (const href of [undefined, '', '.', 'thumb.gif', 'thumb', 'png', '%zz.png', '/abs.png', '..%2Fout.png', 'a/%2e%2e/b.png', '_agent/a.png', 'a/_b.png', '.a.png', 'a%5C..%5Cb.png', 'a%00.png']) {
+    assert.equal(pageThumbnailFile(href), null, String(href));
+  }
 });
 
 test('PAGE_FRAGMENT: a page\'s own view names, not comments nor the names the Shell keeps', async () => {

@@ -37,6 +37,7 @@ Pure entry (`src/`):
 | `collab/collab.ts` | `createCollab`: the glue between comments, history and the Shell (chrome report, commands, the right-hand panel, Esc and comment-mode keys). |
 | `collab/pins.ts` | Camera math for comment pins and cards. |
 | `collab/pin-face.ts` | Numbered pins: `authorColors(name, agent, present?)`, `pinColors(thread, present?)`, `pinBadgeText(n)`, `pinBadgeWidth(n)`, `pinBadgeColors(resolved)`, `pinWidth(n)`, `pinTooltip`, `threadNumber`, `pinBox(point, viewport, width?)`. |
+| `collab/card-width.ts` | How wide the comment cards are: the width the person gave them (`useCardWidth`, kept in the browser) and where a moved edge goes. |
 | `annotate/` | The annotation tools (see [Annotation tools](#annotation-tools)): `AnnotateSurface`, `createAnnotate` (made by `createComments`), the marks' model and history, geometry and hit-testing, drawing (`drawMarks`), what marks touch (`touchTargets`, `readFreehand`), the picture (`pictureBox`, `composePicture`) and their words (`ANNOTATE_WORDS`). |
 | `merge.ts` | `mergeLines(base, ours, theirs, { adjacent })`: three-way line merge. `adjacent: 'conflict'` (slides) refuses changes on touching lines; the default `'merge'` (design system) takes both. |
 | `find.ts` | `occurrences`, `excerpt`, `stepIndex`, `createFind(adapter)`, `highlightText`, `clearFindHighlights` (CSS Custom Highlight API). |
@@ -94,7 +95,8 @@ Token helpers for installed design systems (`styleDeclarations`, `styleTag`,
   (stored for the agent), `state` (`ok`/`moved`/`detached`/`orphaned`),
   `stateNote`, `reveal`, `notify`, `agentName`, `onModeChange`, `noun`,
   `maxThreads`, `place` (the thing a thread is on and the units of its numbers, merged into `location` as `target` and
-  `space`), and `annotate` (an `AnnotateSurface<A>`: comment mode gets the annotation tools).
+  `space`), `annotate` (an `AnnotateSurface<A>`: comment mode gets the annotation tools), and `sendChoiceOf` (the
+  artifact that keeps its own "Send to agent" choice for new comments; without it they share one).
 - **`HistoryAdapter<P>`** (`P`: a loaded preview). `loadPreview(history, n)`
   reads version `n`; optional `notify` and `noun`.
 - **`PresenceAdapter<S>`** (`S`: what the editor publishes besides the
@@ -142,10 +144,15 @@ Token helpers for installed design systems (`styleDeclarations`, `styleTag`,
 
 ## Annotation tools
 
-Editors use `watchCanvasPinches` on the common ancestor of the content and its floating tools. The annotation toolbar
-passes along pinches that stay inside its shadow root. Views that zoom by a factor can use `watchTrackpadZoom` to
-handle Safari's scale and accompanying wheels together. Motion sets `fixedPicture` on the toolbar over a film frame
-so a pinch there leaves the timeline alone. Ordinary scrolling, tool presses and typing stay inside the comments layer.
+Editors use `watchCanvasPinches` on the common ancestor of the content and its floating tools. Every comments layer
+(pins, cards, All comments, the annotation toolbar) passes along the pinches that would stay inside its shadow root;
+`overComments(target)` says that one came from there. An editor with a zoom of its own calls `keepPageScale(left)` once,
+while it is open: a pinch that no view took (over a panel, a menu, a dialog, a film's picture) then does nothing, rather
+than enlarge the page with every control on it. It stays the browser's on a touch screen, and while `left()` says so: a
+show fills the window, or the person left pinches to the browser. A type without a zoom does not call it. Views that
+zoom by a factor can use `watchTrackpadZoom` to handle Safari's scale and accompanying wheels together. Motion sets
+`fixedPicture` on the toolbar over a film frame so a pinch there leaves the timeline alone. Ordinary scrolling, tool
+presses and typing stay inside the comments layer.
 
 An editor whose comments adapter has `annotate` gets, in comment mode, a toolbar at the bottom of the surface:
 Comment (pick a place, as before) | Pen | Shapes (line, arrow, rectangle, ellipse, step) | Text, then, with a drawing

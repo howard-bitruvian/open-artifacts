@@ -38,6 +38,9 @@ the colours of the page's menu). An empty fenced `toc` block is a table of conte
 (A table of contents, below). Inside a line (a `chars` or `find` target, or `side` `start`/`end` of a text
 block) it must be one paragraph's worth of inline text. Plain `text` as blocks is one paragraph a line.
 
+In Markdown you read, a line of words that would make a heading, a list item or a rule has a backslash before its sign
+(`\# 3 is still open`, `2027\. A good year`). Keep the backslash when you write the line back.
+
 ## Formulas
 
 LaTeX between dollar signs is a formula, drawn in its line by the page and in Word, PDF and HTML exports:
@@ -177,6 +180,8 @@ one off. In `blocks` or `inline` content the value sits under the mark's `attrs`
 
 On the page, the floating toolbar offers **Text color**, **Fill color** and **Link options → Copy link to
 selection**, and by default pinching over the text or the bottom toolbar scales the document from 50% to 200%.
+A person can pick any color there. It reads as the nearest name and the exact color (`red#c53030`), and only the page
+sets it: a write that asks for one is `bad_op`.
 
 `set` styles whole blocks. A paragraph takes `indent` (1–360 pt; 0 removes it), `lineSpacing` (50–400 %),
 `spaceBefore` and `spaceAfter` (0–200 pt) and `align` (`left`, `center`, `right`, `justify`). A table, targeted by

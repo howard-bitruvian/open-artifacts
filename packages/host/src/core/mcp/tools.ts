@@ -34,7 +34,12 @@ import {
   LIBRARY_TOP,
   withDefaultFirst,
   type FolderView,
+  ACTION_ARGUMENTS,
+  actionHelp,
   agentPrompt,
+  HELP_ACTION,
+  helpTopic,
+  helpTopicsLine,
   capabilitiesProblem,
   artifactIdOf,
   artifactUrl,
@@ -74,6 +79,7 @@ import {
   type ArtifactCommentsArgs,
   type ArtifactDataArgs,
   type QuickstartCandidate,
+  type ToolName,
   type ToolCallResult,
   type WakeRequestItem,
   type WakeThread,
@@ -95,7 +101,7 @@ import { httpError, type BaseCtx } from '../http.ts';
 import { cardTokenClaims, contentOriginOf, signPageToken, snapshotTokenClaims, SNAPSHOT_TOKEN_TTL_SECONDS, type PageTokenClaims } from '../page-token.ts';
 import { LINK_REFUSED_ACTIONS } from '../link/routes.ts';
 import type { LinkWrite } from '@openartifactsai/protocol';
-import { MEDIA_ACTION, SEND_ACTION } from '@openartifactsai/protocol';
+import { MEDIA_ACTION, SEND_ACTION, SLIDE_FRAGMENT } from '@openartifactsai/protocol';
 import type { AgentPrincipal, ArtifactRole, ArtifactRow, OutboxRecord } from '../types.ts';
 import type { McpConfig } from './config.ts';
 import type { McpScope } from './metadata.ts';
@@ -194,6 +200,25 @@ export const SNAPSHOT_LINK_ACTION: McpTypeAction = {
     additionalProperties: false,
   },
 };
+
+/** `snapshot` of a deck: the address can open it at one slide (`SLIDE_FRAGMENT`), as the local action pictures one. */
+const SLIDES_SNAPSHOT_LINK_ACTION: McpTypeAction = {
+  ...SNAPSHOT_LINK_ACTION,
+  schema: {
+    ...SNAPSHOT_LINK_ACTION.schema,
+    properties: {
+      ...(SNAPSHOT_LINK_ACTION.schema!.properties as Record<string, unknown>),
+      slide: { type: ['integer', 'string'], description: 'The slide to open it at: its place in the deck from 1, or its id.' },
+    },
+  },
+};
+
+/** The part of a deck's address that opens it at `slide`, or null when that is no place in a deck and no slide id. */
+function slideFragment(slide: unknown): string | null {
+  const hash = typeof slide === 'number' ? `#slide-${slide}` : `#slide-~${String(slide)}`;
+  const parts = SLIDE_FRAGMENT.exec(hash)?.groups;
+  return parts && !parts.only && Number(parts.page ?? 1) >= 1 ? hash : null;
+}
 
 /**
  * `snapshot` of a page (a free page, or an artifact of a type published to the site), which the frame engine runs: it
@@ -426,6 +451,16 @@ export class HostTools {
     return [...toolDefinitions(undefined, offeredBuiltins(this.#s.types.list())).map((d) => ({ ...d }) as Record<string, unknown>), showArtifactTool('the agent')];
   }
 
+  /** `{action: "help"}`: what an action takes, or one of the topics a site has (the types' instructions name them). */
+  #help(name: string, asked: unknown): ToolCallResult | null {
+    const builtins = offeredBuiltins(this.#s.types.list());
+    const definition = toolDefinitions(undefined, builtins).find((d) => d.name === name);
+    if (!definition) return null;
+    const options = { tools: 'mcp' as const, builtins, hosted: true };
+    const topic = typeof asked === 'string' && !Object.hasOwn(ACTION_ARGUMENTS[name as ToolName], asked) ? helpTopic(asked, options) : null;
+    return { help: topic ?? actionHelp(definition, asked, helpTopicsLine(options)) };
+  }
+
   /** The MCP instructions: the always-on prompt with the installed types, and the note for a remote agent. */
   instructions(): string {
     const types = this.#s.types.list().map((t) => ({ id: t.id, title: t.title, ...(t.when ? { when: t.when } : {}), description: t.description, exports: t.exports, offer: null }));
@@ -440,6 +475,8 @@ export class HostTools {
   async call(name: string, args: Record<string, unknown>, options: { feedback?: boolean } = {}): Promise<ToolCallResult> {
     const input = isRecord(args) ? args : {};
     this.#reached = null;
+    const help = input.action === HELP_ACTION ? this.#help(name, input.name) : null;
+    if (help) return help;
     let result: ToolCallResult;
     try {
       if (name === 'Artifact') result = await this.#artifact(input as unknown as ArtifactArgs);
@@ -616,7 +653,7 @@ export class HostTools {
   /** `snapshot` as an artifact of the type takes it here, or null where no address of one would open. */
   #snapshotAction(type: string): McpTypeAction | null {
     const path = this.#pagePath(type);
-    return path === null ? null : path === PAGE_TYPE_ID ? PAGE_SNAPSHOT_LINK_ACTION : SNAPSHOT_LINK_ACTION;
+    return path === null ? null : path === PAGE_TYPE_ID ? PAGE_SNAPSHOT_LINK_ACTION : path === 'slides' ? SLIDES_SNAPSHOT_LINK_ACTION : SNAPSHOT_LINK_ACTION;
   }
 
   #typeSummary(t: McpTypeInfo): Record<string, unknown> {
@@ -696,8 +733,10 @@ export class HostTools {
     const answer = async (type: McpTypeInfo, match?: 'exact'): Promise<ToolCallResult> => {
       const related = args.related !== false && type.uses.length && this.#agent.scopes.includes('artifacts.read') ? await this.#related(type, args) : [];
       const marked = related.some((item) => item.default !== undefined);
+      // The type is chosen: the text that helps to choose it is left out.
+      const { description: _description, ...summary } = this.#typeSummary(type);
       return {
-        recommended: this.#typeSummary(type),
+        recommended: summary,
         ...(match ? { match } : {}),
         create: { action: 'publish', type_url: typeUrl(type.id), title: '<name>' },
         ...(related.length ? { related } : {}),
@@ -1455,7 +1494,9 @@ export class HostTools {
     };
     const width = size(args.width, 320, 3840, 1440);
     const height = size(args.height, 240, 2160, 900);
-    const { at, scheme } = args;
+    const { at, scheme, slide } = args;
+    const place = slide === undefined ? '' : slideFragment(slide);
+    if (place === null) throw invalid("snapshot: slide is a slide's place in the deck from 1, or its id.", 'project/deck.json holds the ids in their order.');
     const page = this.#pagePath(artifact.type) === PAGE_TYPE_ID;
     if (at !== undefined) {
       if (typeof at !== 'number' || !Number.isInteger(at) || at < 1) throw invalid('snapshot: at is a version number, as history lists them.', 'Artifact {action: "history", url} lists the versions.');
@@ -1465,7 +1506,7 @@ export class HostTools {
     const { catalog } = this.#ctx;
     const ttl = Math.min(this.#config.snapshotTtlSeconds ?? SNAPSHOT_TOKEN_TTL_SECONDS, SNAPSHOT_TOKEN_TTL_SECONDS);
     const claims = snapshotTokenClaims({ ...(await this.#tokenFor(artifact)), ttlSeconds: ttl, ...(at !== undefined ? { at } : {}) });
-    const pageUrl = await this.#pageAddress(artifact, claims);
+    const pageUrl = (await this.#pageAddress(artifact, claims)) + place;
     const expiresAt = new Date(claims.exp * 1000).toISOString();
     await catalog.appendAudit({ actorKind: 'agent', actorId: this.#agent.id, artifactId: artifact.id, action: 'mcp.snapshot_link', detail: { via: 'mcp', expiresAt, ...(at !== undefined ? { at } : {}) } });
     return {

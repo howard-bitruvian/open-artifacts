@@ -328,7 +328,7 @@ describe('page artifacts in an artifact\'s object', { skip: POSIX_ROOM }, () => 
 
   it("sample: the viewer's Shell answers it (OA_SAMPLE=viewer-key, the default); with OA_SAMPLE=off it is not served", async () => {
     const files = (artifact: ArtifactRow): Record<string, string> => ({
-      '.artifact.json': JSON.stringify({ type: 'page', id: artifact.id, capabilities: { sample: {} } }),
+      '.artifact.json': JSON.stringify({ type: 'page', id: artifact.id, capabilities: { sample: { webSearch: true } } }),
       'index.html': '<!doctype html><title>Ask</title>',
     });
     const asking = await catalog.createArtifact({ type: 'page', title: 'Ask', ownerUser: ada.id });
@@ -336,6 +336,7 @@ describe('page artifacts in an artifact\'s object', { skip: POSIX_ROOM }, () => 
     const on = await sessionOf(asking, user(ada), 'owner');
     assert.equal(on.sampleBy, 'shell');
     assert.ok((on.grants as string[]).includes('sample'));
+    assert.equal('webSearch' in on.configs.sample, false, 'nobody searches the web on a site');
     const kept = config;
     config = { ...config, sample: { mode: 'off' } };
     try {
@@ -587,15 +588,19 @@ describe('page artifacts in an artifact\'s object', { skip: POSIX_ROOM }, () => 
     files['.artifact.json'] = JSON.stringify({ type: 'page', id: art.id, capabilities: { user: { scopes: ['profile'] } } });
     await objectOf(art, files);
 
-    const access = async (who: UserRecord) => {
+    const access = async (who: UserRecord, method = 'access', more: object = {}) => {
       const path = `${await shellPath(art, user(who), 'editor')}api/frame/cap`;
-      const body = JSON.stringify({ cap: 'user', method: 'access', args: { ids: [bob.id, cam.id, eve.id] } });
+      const body = JSON.stringify({ cap: 'user', method, args: { ids: [bob.id, cam.id, eve.id], ...more } });
       const answer = await at(art, contentHost(art.id), path, { 'content-type': 'application/json' }, { method: 'POST', body });
       assert.equal(answer.status, 200, answer.body);
       return JSON.parse(answer.body).result;
     };
     assert.deepEqual(await access(cam), { [bob.id]: 'admin', [cam.id]: 'admin', [eve.id]: 'admin' });
     assert.deepEqual(await access(eve), { [bob.id]: 'view', [cam.id]: null, [eve.id]: 'admin' });
+    const roles = async (who: UserRecord) => Object.fromEntries(Object.entries<{ roles: string[] | null }>(await access(who, 'profiles', { roles: true })).map(([id, person]) => [id, person.roles]));
+    const editor = ['viewer', 'contributor', 'editor', 'commenter'];
+    assert.deepEqual(await roles(cam), { [bob.id]: editor, [cam.id]: null, [eve.id]: editor });
+    assert.deepEqual(await roles(eve), { [bob.id]: ['viewer'], [eve.id]: null });
   });
 
   it('link guests and public visitors see only the page owner and themselves, even with user scopes', async () => {
@@ -767,6 +772,25 @@ describe('page artifacts in an artifact\'s object', { skip: POSIX_ROOM }, () => 
     await assert.rejects(plain.room.importArtifact(zip, { id: nopages.id }), /not an artifact/);
     await assert.rejects(plain.room.create({ id: nopages.id, type: 'page', title: 'No' }), /Unknown type/);
     assert.ok(archive.importArchive);
+  });
+
+  it('the picture the page names for its card, as the Worker asks its object for it: the version, the light one and the dark one', async () => {
+    const { RoomClient, handleRoomCall } = await import('../src/room-calls.ts');
+    const named = await catalog.createArtifact({ type: 'page', title: 'Brief', ownerUser: ada.id });
+    const link = (href: string, media = ''): string => `<link rel="artifact-thumbnail"${media} href="${href}">`;
+    const { room, host } = await objectOf(named, { ...pageFiles(named, 'brief'), 'index.html': `<!doctype html><title>Brief</title>${link('img/day.png')}${link('night.jpg', ' media="(prefers-color-scheme: dark)"')}`, 'img/day.png': 'day', 'night.jpg': 'night' });
+    const client = new RoomClient({ fetch: (request) => handleRoomCall(room, host, request) }, named.id);
+    const version = await client.pictureVersion();
+    assert.match(version ?? '', /^[0-9a-f]{16}-[0-9a-f]{16}$/);
+    const read = async (dark: boolean) => {
+      const picture = (await client.picture(dark))!;
+      return [Buffer.from(picture.bytes).toString(), picture.type, picture.version];
+    };
+    assert.deepEqual([await read(false), await read(true)], [['day', 'image/png', version], ['night', 'image/jpeg', version]]);
+    await room.writeFiles([{ path: 'img/day.png', content: Buffer.from('next day').toString('base64') }], 'Ada');
+    assert.notEqual(await client.pictureVersion(), version);
+    await room.writeFiles([{ path: 'index.html', content: Buffer.from('<!doctype html><title>Brief</title>').toString('base64') }], 'Ada');
+    assert.deepEqual([await client.pictureVersion(), await client.picture(false)], [null, null]);
   });
 
   it('without pages, a page path and a page host are not the frame core\'s', async () => {

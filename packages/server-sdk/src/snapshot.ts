@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
 import { OpenArtifactsError } from '@openartifactsai/protocol';
 import { stopChild } from './child.ts';
-import { activePortEndpoint, closeBrowserAt, removeProfile, waitForDevTools } from './chrome.ts';
+import { activePortEndpoint, closeBrowserAt, isMacBootstrapAbort, removeProfile, spawnChromeAsMacUser, waitForDevTools } from './chrome.ts';
 import { screenScript, watchInnerPage, type DevTools, type InnerLook, type InnerPage } from './snapshot-look.ts';
 
 /** Chromium browsers on Windows, each as its folder under a Program Files root (or under LOCALAPPDATA) and its program. */
@@ -176,12 +176,13 @@ export async function snapshotPage(chrome: string, request: SnapshotRequest): Pr
 
 /**
  * {@link snapshotPage}, and the value of `request.read` after the picture (undefined without one, or when it failed);
- * with `request.page`, what the camera saw of the page inside the viewer, its pictures as PNGs.
+ * with `request.page`, what the camera saw of the page inside the viewer, its pictures as PNGs. `frameCapture` marks
+ * the page as {@link snapshotPreview} does: an editor leaves out its bars, and slides show one slide alone.
  */
 export async function snapshotPageAndRead(
-  chrome: string, request: SnapshotRequest,
+  chrome: string, request: SnapshotRequest, frameCapture = false,
 ): Promise<{ png: Buffer; read: unknown; inner?: Omit<InnerLook, 'pictures'> & { pictures: Buffer[] } }> {
-  const { data, read, inner } = await capturePage(chrome, request, 'png');
+  const { data, read, inner } = await capturePage(chrome, request, 'png', frameCapture);
   const png = Buffer.from(data, 'base64');
   return inner ? { png, read, inner: { ...inner, pictures: inner.pictures.map((p) => Buffer.from(p, 'base64')) } } : { png, read };
 }
@@ -246,33 +247,34 @@ interface CdpBrowser {
 let sharedBrowser: CdpBrowser | null = null;
 
 /** Starts a headless Chrome process with a fresh temporary profile and connects a DevTools WebSocket. */
-async function launchChromeBrowser(chrome: string, opts: { width?: number; height?: number; scale?: number; timeoutMs: number }): Promise<CdpBrowser> {
+async function launchChromeBrowser(
+  chrome: string,
+  opts: { width?: number; height?: number; scale?: number; timeoutMs: number },
+  viaAsUser = false,
+): Promise<CdpBrowser> {
   const profile = mkdtempSync(join(tmpdir(), 'open-artifacts-snapshot-'));
   const stderr = join(profile, 'chrome-stderr.log');
   const fd = openSync(stderr, 'a');
-  const child = spawn(
-    chrome,
-    [
-      '--headless=new',
-      '--remote-debugging-port=0',
-      `--user-data-dir=${profile}`,
-      // Keep this temporary profile independent of the macOS login keychain.
-      ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
-      ...(opts.width && opts.height ? [`--window-size=${opts.width},${opts.height}`] : []),
-      // The emulated scale of a page does not reach a frame that has a process of its own.
-      ...(opts.scale ? [`--force-device-scale-factor=${opts.scale}`] : []),
-      '--hide-scrollbars',
-      '--no-first-run',
-      '--no-default-browser-check',
-      '--disable-extensions',
-      '--disable-background-networking',
-      '--disable-sync',
-      '--disable-component-update',
-      '--mute-audio',
-      'about:blank',
-    ],
-    { stdio: ['ignore', 'ignore', fd] },
-  );
+  const chromeArgs = [
+    '--headless=new',
+    '--remote-debugging-port=0',
+    `--user-data-dir=${profile}`,
+    // Keep this temporary profile independent of the macOS login keychain.
+    ...(process.platform === 'darwin' ? ['--use-mock-keychain'] : []),
+    ...(opts.width && opts.height ? [`--window-size=${opts.width},${opts.height}`] : []),
+    // The emulated scale of a page does not reach a frame that has a process of its own.
+    ...(opts.scale ? [`--force-device-scale-factor=${opts.scale}`] : []),
+    '--hide-scrollbars',
+    '--no-first-run',
+    '--no-default-browser-check',
+    '--disable-extensions',
+    '--disable-background-networking',
+    '--disable-sync',
+    '--disable-component-update',
+    '--mute-audio',
+    'about:blank',
+  ];
+  const child = (viaAsUser ? spawnChromeAsMacUser(chrome, chromeArgs, ['ignore', 'ignore', fd]) : null) ?? spawn(chrome, chromeArgs, { stdio: ['ignore', 'ignore', fd] });
   closeSync(fd);
   let ws: WebSocket | null = null;
   let endpoint: string | null = null;
@@ -339,6 +341,9 @@ async function launchChromeBrowser(chrome: string, opts: { width?: number; heigh
     return { chrome, send, listeners, close };
   } catch (error) {
     await close();
+    if (!viaAsUser && isMacBootstrapAbort(error) && existsSync('/bin/launchctl')) {
+      return launchChromeBrowser(chrome, opts, true);
+    }
     throw error;
   }
 }

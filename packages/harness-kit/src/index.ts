@@ -10,7 +10,7 @@
  * names before 0.23 that are still read: `adoptLegacyEnv`, `resolveHome`; also exported here).
  */
 
-export { APP_PID_VARIABLE, api, daemonHealth, daemonStartPlan, defaultDaemonBin, ensureDaemon, isOlderVersion, openArtifactsHome, readDaemon, restartDaemon, startDaemonProcess, stopDaemon, type ApiOptions, type DaemonExitSource, type DaemonSpawn, type DaemonStart, type DaemonStartPlan, type EnsureDaemonOptions, type RestartDaemonOptions, type RestartDaemonResult, type StopDaemonOptions } from './daemon.ts';
+export { APP_PID_VARIABLE, api, daemonHealth, daemonStartPlan, defaultDaemonBin, ensureDaemon, findDaemon, isOlderVersion, macLaunchdSession, openArtifactsHome, readDaemon, restartDaemon, startDaemonProcess, stopDaemon, usableDaemonSession, type ApiOptions, type DaemonExitSource, type DaemonSpawn, type DaemonStart, type DaemonStartPlan, type EnsureDaemonOptions, type RestartDaemonOptions, type RestartDaemonResult, type StopDaemonOptions } from './daemon.ts';
 export {
   LEGACY_PROTOCOLS,
   LEGACY_RUNTIME,
@@ -67,6 +67,8 @@ export {
 } from './legacy.ts';
 /** `OPEN_ARTIFACTS_PLUGIN=off`: for a session of another agent app you start, whose own Open Artifacts plugin must stay out. */
 export { PLUGIN_SWITCH, pluginOff } from './plugin-switch.ts';
+/** `OPEN_ARTIFACTS_LOADING`: whether sessions have the artifact tools from their start or when they first need them. */
+export { DEFAULT_LOADING, LOADING_VARIABLE, toolLoading, type ToolLoadingOptions } from './tool-loading.ts';
 export { declareHost, hostDigest, type HostDeclaration } from './host.ts';
 export type { HarnessTemplates, TemplateCreate, TemplateCreated, TemplateFile, TemplateForm, TemplateInstalled } from './templates.ts';
 /** A template's start form, for an app that draws it: what is on screen, what is missing, the prompt it makes. */

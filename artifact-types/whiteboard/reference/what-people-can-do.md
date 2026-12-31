@@ -5,6 +5,8 @@ written here; a screen may show them in another language or in another place. Ke
 ⌘ is Ctrl and ⌥ is Alt. Someone who can only view the board has few of these. This list is not complete: a feature
 missing from it may still exist.
 
+The page in another language: `?lang=zh-CN` on the view URL (their writing stays as written).
+
 **Exporting.** The Export page of the Share panel (in the board's title menu) saves a PNG image of the open board (a web
 embed in it may come out as a plain card carrying its title), an animated GIF or an MP4 video while the board has
 flowing arrows, and the portable board file. There is no PDF export: print or convert the PNG.
@@ -36,8 +38,9 @@ turns into a request to you about that spot. Comment (C) pins a comment to a pla
 Artifacts shell, the Comments button starts comment mode and its menu opens the thread list. The Shared timer counts
 down on everyone's screen. To vote, people put Vote with your face, their own face sticker at the top of Stickers, on
 the thing they choose. Votes dropped on table cells travel with their row. A screen reader
-can announce how many votes a cell has without naming the voters. With an agent available, choose
-**Make your own sticker** in Stickers and describe one. Escape returns to the picker.
+can announce how many votes a cell has without naming the voters. Stickers has two packs, Icons and Emoji, switched
+with the button beside its search field. With an agent available, choose **Make your own sticker** in Stickers and
+describe one; it is drawn in the style of the pack that is open. Escape returns to the picker.
 Stickers with eyes look at the nearest cursor, unless the person's system asks for less motion: emoji (🙂, 👀, 🐱, 🤖 and
 others), icon stickers with a face or an eye (`icon-smile`, `icon-ghost`, `icon-bot`, `icon-cat`, `icon-eye` and others),
 and a drawn sticker whose eyes are two dark dots side by side. Icon stickers and drawn stickers also make a move of their
@@ -56,9 +59,13 @@ The strokes keep these details on reload and in a picture export. A mouse works 
 **Drawing on a picture.** Select a styled drawing, or double-click to pick a layer, then choose Draw. Drag to draw.
 For a watercolour, choose Pen for fine detail or the largest Brush to lay down a wide wash.
 Click a filled shape with Marker (Brush in watercolour) to change its colour, except on blueprints. From the keyboard,
-Tab to Shapes to color, move with the arrows and press Enter. With Single-key shortcuts on, P opens Draw for the
+Tab to Shapes to color, move with the arrows and press Enter. Unless Single-key shortcuts are off, P opens Draw for the
 selection, W picks Eraser and `[` and `]` change size. Layers offers Hide edits and Show edits. Eraser → Clear edits
 removes changes on the chosen layer, or on the entire drawing if no layer was selected.
+
+**Keys for the tools.** One key picks a tool: T text, S note, R rectangle, O circle, D diamond, L arrow, A section,
+P pen, V select, H hand. L and a drag from one item to another joins them. ⌘/ (Ctrl+/) lists every key and holds the
+Single-key shortcuts switch, for someone whose keyboard or dictation types letters by itself.
 
 **Finding and replacing words.** Use ⌘F to search. Expand **Find and replace** or open both fields
 with ⇧⌘H on a Mac or Ctrl+H elsewhere. Select **This page** or **All pages** and use **Match case**
@@ -87,8 +94,8 @@ to adjust the bend.
 
 **Getting around.** Fit the board in the zoom menu brings everything into view;
 pinching, or ⌘ with +, − or 0, zooms, and ⌘/ lists the board's keys.
-By default, pinching over the toolbar or the marking tools in comment mode zooms the board at the pointer.
-The tools stay the same size. Pinching over the title bar leaves the view unchanged.
+By default, pinching over the toolbar, the marking tools in comment mode or the comments zooms the board at the
+pointer. They stay the same size. Pinching over the title bar, a panel or a menu leaves the view unchanged.
 On larger screens, **Zoom shortcuts enlarge everything** in the zoom menu lets pinches and zoom keys scale the whole page.
 
 Pages, at the top left, switches between the

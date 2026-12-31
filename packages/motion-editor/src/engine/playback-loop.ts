@@ -6,6 +6,7 @@
 
 import { loopStep, playSeconds, type LoopSpan, type PlaySeconds } from '@openartifactsai/motion-core';
 import type { FilmSoundPlayer } from '@openartifactsai/motion-audio';
+import { PictureClock } from './picture-clock.ts';
 import { canSendRender, createRenderGate, markHeld, markPresented, markSent, resetGate } from './render-gate.ts';
 import type { StageController } from './stage-controller.ts';
 
@@ -34,6 +35,7 @@ export class PlaybackLoop {
   readonly #sound: FilmSoundPlayer;
   readonly #duration: () => number;
   readonly #onTick: (tick: PlaybackTick) => void;
+  readonly #picture = new PictureClock();
   readonly #gate = createRenderGate();
   #time: PlaySeconds = playSeconds(0);
   #playing = false;
@@ -43,6 +45,7 @@ export class PlaybackLoop {
   #wantsPlay = false;
   #frame = 0;
   #heldSince: number | null = null;
+  #moves = 0;
 
   constructor(options: PlaybackLoopOptions) {
     this.#stage = options.stage;
@@ -59,6 +62,11 @@ export class PlaybackLoop {
     return this.#playing;
   }
 
+  /** Goes up each time the playhead is put somewhere or the film is played. */
+  get moves(): number {
+    return this.#moves;
+  }
+
   setLoop(loop: boolean): void {
     this.#loop = loop;
   }
@@ -69,12 +77,14 @@ export class PlaybackLoop {
   }
 
   play(): void {
+    this.#moves += 1;
     const duration = this.#duration();
     if (!this.#stage.live || duration <= 0) {
       this.#wantsPlay = true;
       return;
     }
     if (this.#time >= duration) this.#time = playSeconds(0);
+    this.#picture.reset();
     this.#sound.play(this.#time);
     this.#playing = true;
     this.#ended = false;
@@ -86,12 +96,14 @@ export class PlaybackLoop {
     this.#wantsPlay = false;
     if (!this.#playing) return;
     this.#sound.pause();
-    this.#time = clampTime(this.#sound.now(), this.#duration());
+    this.#time = clampTime(Math.max(this.#time, this.#sound.now()), this.#duration());
     this.#playing = false;
     this.#push();
   }
 
   seek(t: number): void {
+    this.#moves += 1;
+    this.#picture.reset();
     this.#time = clampTime(t, this.#duration());
     this.#ended = false;
     this.#sound.seek(this.#time);
@@ -101,6 +113,13 @@ export class PlaybackLoop {
   /** Shows the playhead's moment again, as it stands (after something else drew on the stage). */
   show(): void {
     this.#push();
+  }
+
+  /** Hold the playhead until the reconnected media is ready. A pause in the meantime cancels playback. */
+  waitForStage(): void {
+    if (!this.#playing) return;
+    this.pause();
+    this.#wantsPlay = true;
   }
 
   /** A film is on show: show the playhead's moment on it, and play if asked to before it was ready. */
@@ -134,7 +153,7 @@ export class PlaybackLoop {
     if (this.#frame === 0) this.#frame = requestAnimationFrame(this.#tick);
   }
 
-  readonly #tick = (): void => {
+  readonly #tick = (frame: number): void => {
     this.#frame = 0;
     if (!this.#playing) return;
     if (this.#sound.state.interrupted) {
@@ -142,9 +161,12 @@ export class PlaybackLoop {
       return;
     }
     const duration = this.#duration();
-    const heard = this.#sound.now();
+    const position = this.#sound.now();
+    const { rate, available } = this.#sound.state;
+    const heard = available ? playSeconds(this.#picture.read(frame, position, rate)) : position;
     const step = loopStep(heard, duration, this.#loop, this.#span);
     if (step.kind === 'back') {
+      this.#picture.reset();
       this.#time = clampTime(step.to, duration);
       this.#sound.play(this.#time);
     } else if (step.kind === 'end') {

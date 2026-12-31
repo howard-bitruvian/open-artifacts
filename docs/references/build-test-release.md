@@ -30,7 +30,7 @@ The built editors repeat fonts, workers, WebAssembly engines and the Shell. `ven
 
 `packRuntime` (`packages/harness-kit/src/runtime-pack.ts`, `open-artifacts runtime pack`) reads the same file to make a runtime with some of the built-in types. It keeps the manifest of each type it leaves out, so the daemon can name it, and writes `types` and `packed: true` into `vendor/runtime.json`. Tests: `scripts/vendor-types.test.mjs`, `packages/type-server/test/page-files.test.ts`, `packages/harness-kit/test/runtime-pack.test.ts`, `packages/daemon/test/packaged-types.test.ts` and, on the real package in Chrome, `e2e/runtime-pack.test.mjs`.
 
-`scripts/plugin-wrappers.mjs` is shared by `build-skill.mjs` and `build-plugins.mjs`. `build-plugins.mjs` writes `dist/plugins/<name>/` (a plugin's own files, bundled where needed, plus the skill in `skills/open-artifacts/`, or at the plugin's root for a plugin in `SKILL_AT`: WorkBuddy, which loads every `SKILL.md` under a plugin's `skills/`, and Kimi Work, which takes a plugin's root `SKILL.md` as its only skill when its manifest names no `skills`; the build refuses plugin files where the skill goes); `build-skill.mjs` also writes the same plugin files without the skill to `skills/open-artifacts/vendor/agent-plugins/<name>/`, with the marketplace files in `vendor/agent-plugins/marketplace/`. The `open-artifacts agents` command installs from that folder, so the skill, the npm package `@openartifactsai/cli`, Desktop's runtime (`apps/desktop/scripts/build-runtime.ts`) and every plugin's copy of the skill carry it, and `scripts/vendor-types.mjs` checks it is there. A unit test (`packages/daemon/test/agent-apps-files.test.ts`) asserts a plugin the engine assembles from the skill is identical to `dist/plugins/<name>/`; it skips itself until `npm run build`, `node scripts/build-skill.mjs` and `node scripts/build-plugins.mjs` have run. After changing a plugin's files, run both skill and plugin builds.
+`scripts/plugin-wrappers.mjs` is shared by `build-skill.mjs` and `build-plugins.mjs`. `build-plugins.mjs` writes `dist/plugins/<name>/` (a plugin's own files, bundled where needed, plus the skill in `skills/open-artifacts/`, its `SKILL.md` rendered in the form the app needs (`packages/daemon/src/plugin-skill.ts`), or at the plugin's root for a plugin in `SKILL_AT`: WorkBuddy, which loads every `SKILL.md` under a plugin's `skills/`, and Kimi Work, which takes a plugin's root `SKILL.md` as its only skill when its manifest names no `skills`; the build refuses plugin files where the skill goes); `build-skill.mjs` also writes the same plugin files without the skill to `skills/open-artifacts/vendor/agent-plugins/<name>/`, with the marketplace files in `vendor/agent-plugins/marketplace/`. The `open-artifacts agents` command installs from that folder, so the skill, the npm package `@openartifactsai/cli`, Desktop's runtime (`apps/desktop/scripts/build-runtime.ts`) and every plugin's copy of the skill carry it, and `scripts/vendor-types.mjs` checks it is there. A unit test (`packages/daemon/test/agent-apps-files.test.ts`) asserts a plugin the engine assembles from the skill is identical to `dist/plugins/<name>/`; it skips itself until `npm run build`, `node scripts/build-skill.mjs` and `node scripts/build-plugins.mjs` have run. After changing a plugin's files, run both skill and plugin builds.
 
 For Copilot, `scripts/publish-plugin-repo.mjs` checks that `dist/plugins/copilot/` contains the Agent Plugins 1.0.0
 manifest `plugin.json`, the server configuration `mcp.json` and `com.github.copilot/hooks/hooks.json`.
@@ -69,7 +69,7 @@ segments, no Windows device names, no two that differ only in case); `.minimax-p
 `plugin.json`; the MCP file's schema, with `./` arguments inside the plugin; hooks of known events, `type: "command"`,
 an integer timeout of 1 to 10 seconds and no `args`, `shell`, `if` or `async`; each skill's `name` and `description`.
 
-`plugins/trae` (Trae) is a wrapper like Cursor's: the build adds the whole skill in `skills/open-artifacts/`. Trae
+`plugins/trae` (Trae) is a wrapper like Cursor's: the build adds the skill in `skills/open-artifacts/`. Trae
 documents no plugin format and has no checker, so after a change to its manifest or `.mcp.json`, look in the app: copy
 `dist/plugins/trae/` to `~/.trae/plugins/local/open-artifacts/current`, open one window with a folder and one without
 (`Trae.app/Contents/Resources/app/bin/trae -n [folder]`), and see that the server connects in both (**Marketplace →
@@ -95,7 +95,7 @@ Each release also includes `open-artifacts-gemini.zip`. The Gemini connector has
   - `editors` — runs Vite builds for all 8 editors in `packages/*-editor` (each in its own process)
   - `types` — copies `dist/server/` into every `artifact-types/<type>/scripts/`
   - `shell` — builds `dist/daemon/shell/` and `dist/daemon/home/` (a site's home page and, in `home/library/`, the library page the daemon serves at `/` and MCP Apps views frame); the media providers' browser build (`packages/media-providers/browser-build.mjs`) goes into `dist/daemon/shell/assets/media-providers-<hash>.js`, which both pages load on a site's first media use
-  - `frame` — builds `dist/daemon/frame-host/`; its `client/` holds `runtime.js`, `shell.js` and `imports.js`, plus `sample.js`, `mcp.js` and `mcp-shell.js`, which a page loads only on its first `use("sample")` or `use("mcp")`, and `media-shell.js`, which the inner shell loads on a site page's first media call
+  - `frame` — builds `dist/daemon/frame-host/`; its `client/` holds `runtime.js`, `page.js`, `shell.js` and `imports.js`, plus `print.js`, `markdown.js`, `review.js` and `translate.js`, which `page.js` loads when the shell first asks for them, `sample.js`, `mcp.js` and `mcp-shell.js`, which a page loads only on its first `use("sample")` or `use("mcp")`, and `media-shell.js`, which the inner shell loads on a site page's first media call
   - `dsh` — builds `plugins/dsh/` (`lib/`, the vendored daemon in `vendor/`, and the launcher `scripts/open-artifacts.mjs` that makes the folder a runtime folder); `lib/client.js` bundles the library page from `packages/library-page`, with React left to DSH's loader
   - `media` — bundles `dist/media-providers/media.mjs` from `packages/media-providers/src/bin.ts`, with a `package.json` naming the package and its version and the README: the command source the daemon runs for speech, transcripts, pictures, music, sound effects and video. The only code that calls a vendor's media endpoints; none is in the daemon, the runtime, `model-gateway` or a type. One JavaScript file because Node strips no types inside `node_modules`, where a downloaded copy lives. Not committed; Desktop's `build-runtime.ts` and `build-npm.mjs` require it
   - `opencode` — validates the OpenCode Desktop plugin in `plugins/opencode/gui/`, including the `./gui-experimental` export (`plugin.toml`, contract 1.22), `init.js` and `locales/{en,zh}.json`. The package ships these files as written.
@@ -139,8 +139,20 @@ npm run e2e -- --only type-packages   # Two daemons in two temporary homes: pack
 npm run e2e -- --only legacy-runtime  # The harness-kit and daemon of v0.22.0 (from git) update onto the bridge package and start it
 npm run e2e -- --only page-sample,page-sample-harness,page-sample-usage,sheets-sample,page-mcp,host-sample   # Model calls and connectors: fake model endpoints and fake apps, no real model
 npm run e2e -- --only home-media      # Settings → Models' Media group in Chrome: add an own-program source (the fake), test each kind, make it the default, move pictures to another; no key in the page or its answers
+node scripts/token-budget.mjs         # The size of every text an agent gets, beside its limit (no build needed)
 npm run test:sea                      # Build and run the single executable with no node on PATH (not in npm test or e2e)
 ```
+
+#### Token budget
+
+`node scripts/token-budget.mjs` renders what an agent gets from Open Artifacts and prints each text's characters, its
+tokens (an estimate, characters / 4) and its limit, grouped by when it comes: always on (instructions, notes, tools,
+skill descriptions), choosing (`quickstart`), on demand (`help` topics, the skill), creating (each type's `SKILL.md`). The
+last two lines add up a first artifact made with the typed command, in a plugin with tools and with the full skill. It
+reads the sources, with no build, daemon or network, and exits 1 when a text is over its limit.
+`scripts/token-budget.test.mjs` runs the same check in `npm test`, and `scripts/type-skills.test.mjs` holds a type's
+`SKILL.md` to 16,000 characters. Shorten a text that is over, or move what only some requests need to a `help` topic or
+a type's `reference/`; do not raise the limit for it.
 
 `e2e/media-live.test.mjs` calls real vendors with real keys, so it is in neither `npm test` nor a default `npm run e2e`
 (nor CI, which has no keys): it is skipped unless `E2E_MEDIA_LIVE=1`, and each vendor is skipped when its key variable
@@ -171,7 +183,8 @@ The Orca plugin's panel tests (`plugins/orca/test/panel.test.tsx`) need Orca ins
 `reference/` files reachable by name: see "What goes in `SKILL.md`" in [artifact-types.md](artifact-types.md).
 
 `examples/harness-node`, `examples/host-app` and `examples/harness-stdio` (Python; skipped without `python3`) run against a real daemon in a
-temporary home as part of `npm test`. `open-artifacts doctor --harness <name> --session <id> --json` is the conformance
+temporary home as part of `npm test`. So does `examples/blog-endpoint`, without a daemon: its test also runs the code and the
+JSON examples of `docs/integrating/blog-endpoint.md` and its Chinese version. `open-artifacts doctor --harness <name> --session <id> --json` is the conformance
 run an agent app can put in its own CI (`docs/integrating/testing.md`).
 
 Sharing to the web is tested against a fake share service, `e2e/lib/fake-share-server.mjs` (types in
@@ -469,16 +482,14 @@ The libraries are compiled with `tsc` (`rewriteRelativeImportExtensions`, which 
 
 ### Parallel release checks
 
-For a stable version, each publisher verifies that both tags point at its checkout on `origin/main`.
-`scripts/release-checks.mjs` reads Actions metadata for that SHA. It requires successful `push` runs of
-`ci.yml` and `ci-windows.yml` on `main`. A pull request or manual run cannot substitute for either.
-The npm publisher also requires the Desktop tag's successful candidate download, which follows all three
-native test jobs and both package jobs. Desktop requires the npm tag's uploaded release candidate, the last step
-of that run's `build` job. Both steps precede the wait so neither side waits for the other to publish.
-Each publisher uses only its own files. An npm prerelease uses only its npm tag and both CI checks.
+Both publishers verify that their tag points to the checked-out commit on `origin/main`.
+`scripts/release-checks.mjs` requires successful main push runs of `ci.yml` and `ci-windows.yml` for that commit.
+Stable and prerelease npm packages can ship as soon as those checks pass and the npm candidate is verified.
+Desktop also verifies the npm tag and the npm build's candidate upload. Each publisher uses only its own files.
+To ship npm first, push the npm tag immediately and push the Desktop tag at the same commit after npm succeeds.
 
 The wait polls every 20 seconds for up to one hour. A failed or cancelled prerequisite blocks publication.
-Rerun failed CI jobs on their original push runs, then retry the failed tag runs together with
+Rerun failed CI jobs on their original push runs, then retry each failed tag run with
 `gh run rerun <run-id> --failed`. This preserves successful native candidates. If code changes are needed,
 choose a new version and keep the original tags. For a rehearsal, dispatch `publish-npm.yml` with
 `dry-run=true` and `desktop-release.yml` with `mode=package` on main. These build without the tag barrier

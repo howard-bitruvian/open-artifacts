@@ -30,11 +30,21 @@ import {
   OpenArtifactsError,
   REQUEST_HEADER,
   SHELL_PARAMS,
+  actionHelp,
   actionKindOf,
   agentPrompt,
+  instructionsShortFirst,
+  leanInstructions,
+  leanToolDefinitions,
+  MAX_FIRST_INSTRUCTIONS,
+  shortInstructions,
+  shortToolDefinitions,
   toolDefinitions,
   sharingOf,
   quickstartSteps,
+  helpTopic,
+  helpTopicsLine,
+  ACTION_ARGUMENTS,
   quickstartCatalog,
   exactMatch,
   catalogNext,
@@ -55,7 +65,6 @@ import {
   typeReferencePath,
   typeUrl,
   parseEntryKey,
-  entryKey,
   OFFICIAL_MARKETPLACE,
   OPEN_ARTIFACTS_REPO_URL,
   BUILTIN_TYPE_IDS,
@@ -75,6 +84,8 @@ import {
   type ReplicaSyncResult,
   type ReservedAction,
   type SessionRef,
+  type SkillOptions,
+  type CommentRoute,
   type ShareRequest,
   type SessionMay,
   type ShareView,
@@ -83,6 +94,7 @@ import {
   type ToolDefinition,
   type TypeSummary,
   RESERVED_TYPE_IDS,
+  GUEST_CONTENT_NOTICE,
   PAGE_CONTENT_NOTICE,
   SHARED_CONTENT_NOTICE,
   TEMPLATE_CONTENT_NOTICE,
@@ -100,6 +112,8 @@ import {
   MEDIA_ACTION,
   SEND_ACTION,
   SEND_FORMATS,
+  sendFilled,
+  type SendDrafts,
   type SendTargetView,
   isSendFormat,
   type SendError,
@@ -110,6 +124,8 @@ import {
   mediaTypeOf,
   type MediaOffers,
   type MediaOwnApp,
+  HELP_ACTION,
+  toolInput,
 } from '@openartifactsai/protocol';
 import type { InstallAsk } from './install-requests.ts';
 import { MediaFailure } from './media/command.ts';
@@ -128,7 +144,7 @@ import { localPageId } from './linked-artifacts.ts';
 import { isFeedback } from './mcp-events.ts';
 import { HOME_HARNESS, type Ownership } from './ownership.ts';
 import { inside, openArtifactsHome, realInside, scriptRunner, shellWord } from './paths.ts';
-import { marketplaceNotice, marketplaceWords, oursOnly, personStep, placeName, productName } from './person-step.ts';
+import { marketplaceNotice, marketplaceWords, oursOnly, personStep, placeName, productName, uninstalledNote } from './person-step.ts';
 import { homeProjectDir, projectMatcher, projectOf } from './project.ts';
 import { artifactsPlacement, workspaceArtifactsDir } from './settings.ts';
 import { ACTION_NAME, type TypeAction } from './servers.ts';
@@ -253,6 +269,7 @@ const agentTarget = (target: SendTargetView, mayModify: boolean) => ({
   ready: target.ready,
   allowed: mayModify && target.agent !== undefined && target.agent !== 'refused',
   leaves: target.leaves,
+  ...(target.drafts ? { drafts: target.drafts } : {}),
 });
 
 /** A send that failed, as the tool answers it: its `data` says which field, how much fits, which address. */
@@ -272,6 +289,15 @@ const sendFromPanel = (): string =>
 /** How an agent sends, once it may. */
 const SEND_HOW =
   'Send only when the person asks: args {to, title?, fields?, tab?, mode?: "new" | "update", force?}. It replaces the last one sent there, with whatever was changed in it by hand; mode "new" makes another. A title left out is the document\'s own; a field left out stays as it was last sent there. Omit tab unless tabs is listed. A picture field takes a ref of pictures, any other upload of the artifact (blob/<id>), or the absolute path of a file. leaves "draft": nothing is published, so say that the person checks and publishes it there.';
+/** What an agent is told of sites, by whether they keep drafts, where the targets have one. */
+const draftWords = (targets: readonly { drafts?: SendDrafts }[]): string[] => {
+  const some = (drafts: SendDrafts): boolean => targets.some((target) => target.drafts === drafts);
+  return [
+    ...(targets.some((target) => target.drafts) ? ['A blog or website gets a new post as a draft unless fields.publish is true: set that only when the person asks you to publish.'] : []),
+    ...(some('unknown') ? ['drafts "unknown": the site does not say that it keeps drafts, so it may publish the post at once. Say so before the first send there.'] : []),
+    ...(some('no') ? ['drafts "no": every post there is public at once, so nothing is sent without publish: true.'] : []),
+  ];
+};
 /** How many of a document's pictures an agent is told of, to pick a cover from. */
 const SEND_PICTURES_SHOWN = 30;
 
@@ -865,9 +891,26 @@ export function inFolder(root: string, folder: string): boolean {
   return full === top || full.startsWith(top.endsWith(sep) ? top : top + sep);
 }
 
+/** The harnesses whose app cuts long instructions and drops what whole tools say (`short-tools.ts` says how). */
+const CUTS_TEXTS: ReadonlySet<string> = new Set(['codex']);
+
+/** The tools with every argument they can take, to read a call by; the offered ones are {@link Tools.definitions}. */
+const EVERY_ARGUMENT = toolDefinitions({ any: false, actions: false, networkSharing: true });
+
+/** What a create says in place of the instructions the agent still has: that they hold, and how to read them again. */
+function heldNote(type: TypeInfo, template: TypeInfo | null): string {
+  const read = (t: TypeInfo): string => `Artifact {action: "read", type_url: "${typeUrl(t.id)}"}`;
+  return `The instructions of ${type.id}${template ? ` and of the template ${template.id}` : ''} are not repeated: this session was sent them, and you said you still have them. Follow them with the url and root of this result; type_folder is the folder of the type's own files. If you do not have them any more, ${read(type)}${template ? ` and ${read(template)}` : ''} ${template ? 'give' : 'gives'} them.`;
+}
+
+/** Sessions whose sent instructions are remembered, at most; the one that has been quiet longest goes first. */
+const SENT_SESSIONS_MAX = 500;
+
 /** The tools. */
 export class Tools {
   private readonly o: ToolsOptions;
+  /** By session, the instructions creates have sent it ({@link instructionKeys}). Gone with the daemon: they are then sent again. */
+  private readonly sent = new Map<string, Set<string>>();
 
   constructor(options: ToolsOptions) {
     this.o = options;
@@ -876,13 +919,16 @@ export class Tools {
   /**
    * The tool definitions (MCP `tools/list`, `tools.list`). Each lists the actions that leave this computer for a
    * remote type (`remoteActions`). `openWorldHint` also covers permission to publish or share on the network.
+   * `short`: with the texts of `short-tools.ts`, as every app gets them over MCP unless it asked for whole ones; the
+   * lean tools (`lean-tools.ts`) for a harness whose profile says its app carries every tool whole (`leanTools`).
    */
-  definitions(workspace?: string | null): ToolDefinition[] {
+  definitions(workspace?: string | null, options: { harness?: string | null; short?: boolean } = {}): ToolDefinition[] {
     let any = false;
     let actions = false;
     let builtins: string[] | undefined;
+    let types: ListedType[] = [];
     try {
-      const types = this.o.types.list(workspace ?? undefined);
+      types = this.o.types.list(workspace ?? undefined);
       builtins = builtinsOf(types);
       for (const t of types) {
         if (!t.enabled || !t.runnable || !typeLocation(t).remote) continue;
@@ -902,14 +948,21 @@ export class Tools {
     const canPublish = !!this.o.link && Object.values(sharingOf(settings).sites).some((site) => site.agentMayPublish);
     const networkSharing = !!this.o.networkSharing && agentMay('share-start', null, settings);
     const send = !!this.o.send?.hasTargets((target) => agentMaySend(target, settings));
-    return toolDefinitions({ any: any || canPublish, actions, media, send, networkSharing }, builtins);
+    const definitions = toolDefinitions({ any: any || canPublish, actions, media, send, networkSharing }, builtins);
+    if (options.short && options.harness && harnessProfile(options.harness).leanTools) {
+      const usable = types.filter((t) => t.enabled && t.runnable);
+      return leanToolDefinitions(definitions, { builtins, types: promptTypes(usable, new Set(), () => lastUsedByType(this.o.store.list())) });
+    }
+    return options.short || CUTS_TEXTS.has(options.harness ?? '') ? shortToolDefinitions(definitions, builtins) : definitions;
   }
 
   /**
    * The always-on prompt (MCP instructions, `/api/open-artifacts.tools`): {@link agentPrompt} with this workspace's types.
-   * Given the harness, its tool names, and no offers when its `policy.offer` is `asked`.
+   * Given the harness, its tool names, no offers when its `policy.offer` is `asked`, and the shortest text first for one
+   * that cuts long ones ({@link CUTS_TEXTS}). `short`: {@link shortInstructions}, which go with the short tools, or
+   * {@link leanInstructions} with the lean ones.
    */
-  instructions(workspace?: string | null, harness?: string | null): string {
+  instructions(workspace?: string | null, harness?: string | null, options: { short?: boolean } = {}): string {
     const { agentAccess, offers: saved } = this.o.settings();
     const offers = new Set(saved ?? []);
     // Templates are listed apart, the ones used last first: when each was last used comes from the artifact records.
@@ -918,9 +971,12 @@ export class Tools {
     const builtins = builtinsOf(listed);
     if (!harness) return agentPrompt({ types, agentAccess, builtins });
     const profile = harnessProfile(harness);
-    const base = agentPrompt({ types, agentAccess, toolNames: profile.toolNames, offer: profile.policy?.offer !== 'asked', builtins, cards: showsCards(harness) });
+    const about = { types, agentAccess, toolNames: profile.toolNames, offer: profile.policy?.offer !== 'asked', builtins, cards: showsCards(harness) };
+    const cuts = CUTS_TEXTS.has(harness);
+    const base = !options.short ? agentPrompt(about) : profile.leanTools ? leanInstructions(about) : shortInstructions(about, cuts ? MAX_FIRST_INSTRUCTIONS : undefined);
     const rules = String(profile.rules ?? '').trim();
-    return rules ? `The rules of ${profile.title || harness}, the app you work in. They win over everything else here:\n\n${rules}\n\n${base}` : base;
+    const text = rules ? `The rules of ${profile.title || harness}, the app you work in. They win over everything else here:\n\n${rules}\n\n${base}` : base;
+    return cuts ? instructionsShortFirst(text, about) : text;
   }
 
   /** The installed types and the ones the person lets agents offer: what `skill.get` and `commands.list` list. */
@@ -945,6 +1001,42 @@ export class Tools {
     throw new OpenArtifactsError('not_granted', `${who} may not ${MAY_WORDS[need]} here (${what}).`, { fix: MAY_FIX[need] });
   }
 
+  /** Whether the caller's app got the lean tools: a name its call has that no action takes is then refused, not passed over. */
+  private lean(caller: Partial<SessionRef> | null | undefined): boolean {
+    return !!caller?.harness && harnessProfile(caller.harness).leanTools === true;
+  }
+
+  /**
+   * A call's arguments in the one form the tools read (`toolInput` in `action-arguments.ts`), whether the agent gave
+   * them beside `action` or in `args`. What looks at a call before it runs (`release-guard.ts`) has to see this form.
+   */
+  input(name: string, args: Record<string, unknown>, caller?: Partial<SessionRef> | null): Record<string, unknown> {
+    const given = args && typeof args === 'object' ? args : {};
+    const every = EVERY_ARGUMENT.find((tool) => tool.name === name);
+    if (!every || given.action === HELP_ACTION) return given;
+    const options = { strict: this.lean(caller) };
+    try {
+      return toolInput(every, given, options);
+    } catch {
+      // Refused: once more with what is offered here, which its fix names.
+      return toolInput(this.definitions(caller?.workspace).find((tool) => tool.name === name) ?? every, given, options);
+    }
+  }
+
+  /** `{action: "help"}`: what an action takes, or a topic (`helpTopic`) written as quickstart's `steps` are. */
+  private help(name: string, args: Record<string, unknown>, caller: SessionRef): ToolCallResult | null {
+    const tool = args.action === HELP_ACTION ? this.definitions(caller.workspace).find((t) => t.name === name) : undefined;
+    if (!tool) return null;
+    const inner = args.args && typeof args.args === 'object' ? (args.args as Record<string, unknown>) : {};
+    const asked = args.name ?? inner.name ?? inner.action;
+    const options = this.stepsOptions(caller);
+    const topic = typeof asked === 'string' ? helpTopic(asked, options) : null;
+    // import is an action and a topic: both.
+    if (topic !== null && !Object.hasOwn(ACTION_ARGUMENTS[tool.name], asked as string)) return { help: topic };
+    const help = actionHelp(tool, asked, helpTopicsLine(options));
+    return { help: topic === null ? help : `${help}\n\n${topic}` };
+  }
+
   /**
    * Runs a tool. Failures come back as `{error}`; what waited in the caller's inbox comes along as `messages`, but for
    * feedback from pages when `options.feedback` is `false` (an MCP client that takes it as events, `mcp-events.ts`).
@@ -958,9 +1050,12 @@ export class Tools {
     options: { feedback?: boolean; messages?: boolean } = {},
   ): Promise<ToolCallResult> {
     const who: SessionRef = { harness: caller?.harness ?? 'unknown', session: caller?.session ?? null, workspace: caller?.workspace ?? null };
-    const input = args && typeof args === 'object' ? args : {};
+    let input = args && typeof args === 'object' ? args : {};
+    const help = this.help(name, input, who);
+    if (help) return help;
     let result: ToolCallResult;
     try {
+      input = this.input(name, input, who);
       if (name === 'Artifact') result = await this.artifact(input as ArtifactArgs, who);
       else if (name === 'ArtifactData') result = await this.data(input as unknown as ArtifactDataArgs, who);
       else if (name === 'ArtifactComments') result = await this.comments(input as unknown as ArtifactCommentsArgs, who);
@@ -969,6 +1064,11 @@ export class Tools {
     } catch (error) {
       // A conflict's `current` is data, so it sits beside the error, never inside its words.
       const { current, ...body } = errorBody(error);
+      // Without the arguments in its schema, an agent learns here what the action takes.
+      if (body.code === 'invalid_argument' && !body.fix && this.lean(who)) {
+        const tool = this.definitions(who.workspace).find((t) => t.name === name);
+        if (tool) body.fix = actionHelp(tool, input.action ?? (name === 'Artifact' ? 'publish' : undefined));
+      }
       result = { error: body, ...(current !== undefined ? { current } : {}) };
     }
     if (this.o.ownership) result = this.o.ownership.afterTool(name, input, who, result);
@@ -1040,7 +1140,7 @@ export class Tools {
         return { deleted: artifactUrl(record.id), note: `The record is gone; the folder ${record.root} stays.${shared}`, ...(link ? { web_share: link } : {}) };
       }
       default:
-        throw new OpenArtifactsError('invalid_argument', `Unknown action ${String(action)}.`);
+        throw new OpenArtifactsError('invalid_argument', `Unknown action ${String(action)}.`, { fix: actionHelp(EVERY_ARGUMENT[0]!, action) });
     }
   }
 
@@ -1064,6 +1164,12 @@ export class Tools {
     };
   }
 
+  /** quickstart's `recommended`: the type is chosen, so the text that helps to choose it is left out. */
+  private chosenSummary(t: TypeInfo, lookup = installedEntry): Record<string, unknown> {
+    const { description: _description, ...summary } = this.typeSummary(t, lookup);
+    return summary;
+  }
+
   /**
    * `source` (builtin, local or installed), `installed_from`, and for a restricted type (an installed one, or one in
    * a project not trusted yet) the fixed `third_party_notice`: its title, description and instructions are its
@@ -1077,12 +1183,14 @@ export class Tools {
   /**
    * `third_party_notice` on what is read back from an artifact of a restricted type (its files, comments and
    * documents): {@link PAGE_CONTENT_NOTICE}, since the type's page, its publisher's code, may have written them. The same
-   * for what a template's scripts, or the people of an artifact someone else owns, may have written.
+   * for what a template's scripts, the people of an artifact someone else owns, or a guest who changed the page, may
+   * have written.
    */
   private pageContentFields(record: ArtifactRecord): { third_party_notice?: string } {
     const type = this.o.types.get(record.type, record.owner?.workspace ?? undefined);
     if (type && !type.trusted) return { third_party_notice: PAGE_CONTENT_NOTICE };
     if (isSomeoneElses(record) || record.restricted?.by === 'person') return { third_party_notice: SHARED_CONTENT_NOTICE };
+    if (record.guestEditedAt) return { third_party_notice: GUEST_CONTENT_NOTICE };
     return record.restricted ? { third_party_notice: TEMPLATE_CONTENT_NOTICE } : {};
   }
 
@@ -1192,19 +1300,25 @@ export class Tools {
    * Resolves `typeId` locally, or when missing, searches the marketplaces an agent may install from by itself and
    * installs an exact match if `autoInstall` is true and the session may create artifacts. Throws `type_missing` with
    * candidates or install guidance otherwise. With `autoInstall`, one that is here is brought up to date ({@link upToDate}).
+   * `words`: another word for a type names it ("document", "presentation": {@link typeSaid}), where no template has that id.
    */
   private async resolveType(
     typeId: string,
     caller: SessionRef,
     fix: string,
-    o: { lookup?: typeof installedEntry; autoInstall?: boolean } = {},
+    o: { lookup?: typeof installedEntry; autoInstall?: boolean; words?: boolean } = {},
   ): Promise<{ type: ListedType; installed: InstalledDirectTemplate | null; update?: TemplateUpdate | null }> {
     const lookup = o.lookup ?? installedLookup();
     const existing = this.typeNamed(typeId, caller.workspace, lookup);
     if (existing) return { ...(o.autoInstall ? await this.upToDate(existing, caller, lookup) : { type: existing }), installed: null };
     const key = parseEntryKey(typeId);
+    // A template of a marketplace the person added is theirs to install: its id is not taken for a word.
+    const theirs = key ? [] : (this.o.available?.(typeId) ?? []).filter((e) => !e.direct);
+    const said = o.words && !key && !theirs.length ? this.typeSaid(typeId, caller, lookup) : undefined;
+    if (said && !this.o.resolveDirect) return { type: said, installed: null };
     if (BUILTIN_TYPE_IDS.includes(typeId) || !this.o.resolveDirect) throw this.missingType(typeId, fix, caller);
     const found = await this.o.resolveDirect(typeId);
+    if (said && found.kind !== 'exact') return { type: said, installed: null };
     // No marketplace of that name installs directly, or none does here: the person decides.
     if (found.kind === 'disabled') throw this.missingType(typeId, fix, caller);
     const home = oursOnly(this.o.homeUrl?.());
@@ -1290,21 +1404,27 @@ export class Tools {
       });
     }
     // Check if a cached marketplace the person decides about has an exact match for a bare id.
-    const others = (this.o.available?.(typeId) ?? []).filter((e) => !e.direct);
-    if (others.length) {
+    if (theirs.length) {
       const canInstall = agentMay('type-install', null, this.o.settings());
-      const first = others[0]!.entry;
-      const asked = others.length === 1 ? this.o.requestInstall?.(others[0]!, caller) : null;
+      const first = theirs[0]!.entry;
+      const asked = theirs.length === 1 ? this.o.requestInstall?.(theirs[0]!, caller) : null;
       if (asked) throw this.installAsked(asked);
       const link = linkOf(first);
       throw new OpenArtifactsError('type_missing', `No type ${typeId} is installed.${canInstall ? '' : ' Only the person installs third-party templates.'}`, {
         fix: canInstall
-          ? `Third-party marketplace lists ${others.map((e) => e.entry).join(', ')}. Install one only on an explicit request (open-artifacts types install ${first}); otherwise ${fix}`
+          ? `Third-party marketplace lists ${theirs.map((e) => e.entry).join(', ')}. Install one only on an explicit request (open-artifacts types install ${first}); otherwise ${fix}`
           : `${personStep('templates', `install ${first}`, link ? `Give the person this link: ${link} (or they run open-artifacts types install ${first} in their own terminal).` : `Ask the person to install ${first} from Templates on the home page.`)} Otherwise ${fix}`,
-        current: { available: entriesShown(others), ...(link ? { install_url: link } : {}), marketplace_notice: marketplaceNotice() },
+        current: { available: entriesShown(theirs), ...(link ? { install_url: link } : {}), marketplace_notice: marketplaceNotice() },
       });
     }
     throw this.missingType(typeId, fix, caller);
+  }
+
+  /** The one type here that `word` names by its title or an intent, as an `intent` would (`exactMatch`). */
+  private typeSaid(word: string, caller: SessionRef, lookup: typeof installedEntry): ListedType | undefined {
+    const types = this.o.types.list(caller.workspace).filter((t) => t.enabled && t.runnable);
+    const { pick } = exactMatch(word, quickstartCandidates(types, () => new Map(), lookup));
+    return pick ? types.find((t) => t.id === pick.id) : undefined;
   }
 
   /** Remark added to `quickstart` and `publish` results when a template was installed automatically. */
@@ -1355,7 +1475,7 @@ export class Tools {
           current: { guide, guide_url: AUTHORING_GUIDE_URL[guideName] },
         });
       }
-      const { type, installed, update } = await this.resolveType(typeId, caller, 'Artifact {action: "list", scope: "types"} lists what is; or leave type out and quickstart recommends one.', { lookup, autoInstall: true });
+      const { type, installed, update } = await this.resolveType(typeId, caller, 'Artifact {action: "list", scope: "types"} lists what is; or leave type out and quickstart recommends one.', { lookup, autoInstall: true, words: true });
       if (installed || update?.state === 'updated') lookup = installedLookup();
       if (!type.enabled) throw turnedOff(type, typeId);
       if (!type.runnable) throw new OpenArtifactsError('type_not_runnable', type.problems.join(' ') || `${typeId} cannot run.`);
@@ -1363,12 +1483,12 @@ export class Tools {
       const harness = this.forHarness(type, args, caller);
       const notes = [...(installed ? [this.autoInstallNote(installed)] : []), ...this.updatedNote(update)];
       return {
-        recommended: this.typeSummary(type, lookup),
+        recommended: this.chosenSummary(type, lookup),
         create: { action: 'publish', type_url: typeUrl(type.id), title: '<name>', open: 'after_first_write' },
         ...(related.length ? { related } : {}),
         ...(installed ? { installed_template: installed } : {}),
         ...(notes.length ? { notes } : {}),
-        next: [this.quickstartNext(type, related, harness), chosenTemplateNote(type, lookup)].filter(Boolean).join(' '),
+        next: [this.quickstartNext(type, related, harness), chosenTemplateNote(type, lookup), this.sentNote(type, caller)].filter(Boolean).join(' '),
         note: TYPE_TEXT_NOTE,
         ...harness,
       };
@@ -1391,13 +1511,13 @@ export class Tools {
       const built = onIt.length ? quickstartCatalog(onIt) : null;
       const harness = this.forHarness(top, args, caller, built?.more);
       return {
-        recommended: this.typeSummary(top, lookup),
+        recommended: this.chosenSummary(top, lookup),
         match: 'exact',
         create: { action: 'publish', type_url: typeUrl(top.id), title: '<name>', open: 'after_first_write' },
         ...(related.length ? { related } : {}),
         ...(built ? { catalog: { templates: built.catalog.templates } } : {}),
         ...(notes.length ? { notes } : {}),
-        next: [this.quickstartNext(top, related, harness), built ? templatesOnTypeNext(top.id) : null, chosenTemplateNote(top, lookup)].filter(Boolean).join(' '),
+        next: [this.quickstartNext(top, related, harness), built ? templatesOnTypeNext(top.id) : null, chosenTemplateNote(top, lookup), this.sentNote(top, caller)].filter(Boolean).join(' '),
         note: built ? `${TYPE_TEXT_NOTE} ${catalogNoteOf({ more: built.more })}` : TYPE_TEXT_NOTE,
         ...harness,
       };
@@ -1406,7 +1526,7 @@ export class Tools {
     const built = quickstartCatalog(candidates, { first: named });
     // When no installed type matched exactly, ensure the marketplaces an agent installs from are read and surface matching/uninstalled
     // templates alongside any cached third-party exact matches (never installed on an open-ended intent).
-    const direct = !found.hits.length && this.o.directQuickstart ? await this.o.directQuickstart(intent) : { available: [], catalog: [], more: 0, official: true, first: null };
+    const direct = !found.hits.length && this.o.directQuickstart ? await this.o.directQuickstart(intent) : { available: [], catalog: [], more: 0, official: true };
     const exactAvailable = intent && !found.hits.length ? (this.o.available?.(intent) ?? []) : [];
     const available: AvailableEntry[] = [...exactAvailable];
     if (intent && !found.hits.length && !available.some((e) => e.direct)) {
@@ -1418,15 +1538,12 @@ export class Tools {
     const availablePart = availableFields(available, this.o.asksInstall?.(caller) ? 'ask' : agentMay('type-install', null, this.o.settings()) ? 'install' : 'tell');
     // The official marketplace's fields keep their names; an app's own marketplaces are never called official.
     const listed = direct.catalog.length ? (direct.official ? 'official_templates' : 'installable_templates') : null;
-    const which = direct.official ? `from the official marketplace (${OFFICIAL_MARKETPLACE.name})` : `from the marketplaces of ${productName()}`;
-    const kind = `${direct.official ? 'official ' : ''}${direct.more === 1 ? 'template is' : 'templates are'}`;
-    const listedNote = `${listed} lists uninstalled templates ${which}. If the request names one or one clearly fits better than a plain built-in type, pass its entry (for example ${direct.official ? entryKey('translate', OFFICIAL_MARKETPLACE.name) : direct.first}) as type to quickstart or type_url to publish to install and use it automatically.${direct.more ? ` ${direct.more} more ${kind} not listed${oursOnly(': run open-artifacts types search <words> to browse them') ?? ''}.` : ''}`;
     return {
       recommended: null,
       ...(intent ? { match: 'none' } : {}),
       catalog: built.catalog,
       types_total: built.total,
-      ...(listed ? { [listed]: direct.catalog, [`${listed}_note`]: listedNote } : {}),
+      ...(listed ? { [listed]: direct.catalog, [`${listed}_note`]: uninstalledNote(direct) } : {}),
       next: built.total ? catalogNext({ intent: !!intent, templates: built.catalog.templates.length > 0, named }) : NO_TYPES_NEXT,
       note: catalogNoteOf({ more: built.more, notRunnable: enabled.length - types.length }),
       ...availablePart,
@@ -1459,25 +1576,28 @@ export class Tools {
     return { rules: `The rules of ${profile.title || caller.harness}, the app you work in. They win over everything else you were told here, these steps and the type's instructions included:\n\n${rules}` };
   }
 
+  /** What `steps` and the topics of `help` are written with for the calling harness, so the two say the same. */
+  private stepsOptions(caller: SessionRef): SkillOptions & { comments: CommentRoute } {
+    const hub = this.o.harnesses();
+    const conn = hub.connectionFor(caller);
+    return {
+      ...harnessSkillOptions(caller.harness, conn?.caps),
+      ...(hub.canOpen(caller) ? { opens: 'host' as const } : {}),
+      agentAccess: this.o.settings().agentAccess,
+      builtins: builtinsOf(this.o.types.list(caller.workspace)),
+      cli: cliOf(caller.harness),
+      comments: commentRouteOf(caller.harness, conn?.caps, !!conn?.caps.wake),
+    };
+  }
+
   /**
    * What quickstart says for the calling harness once a type is chosen: the steps written for it (who opens the page,
    * how comments come back, what it asks the person first), the artifacts that may already be the one meant (within
    * its `policy.reuse`), its rules, and the calls this answer stands in for.
    */
   private forHarness(top: TypeInfo, args: ArtifactArgs, caller: SessionRef, moreTemplates = 0): { steps: string; existing?: QuickstartArtifact[]; rules?: string; replaces: string[] } {
-    const hub = this.o.harnesses();
-    const conn = hub.connectionFor(caller);
-    const options = harnessSkillOptions(caller.harness, conn?.caps);
-    if (hub.canOpen(caller)) options.opens = 'host';
     const where = typeLocation(top);
-    const steps = quickstartSteps({
-      ...options,
-      agentAccess: this.o.settings().agentAccess,
-      builtins: builtinsOf(this.o.types.list(caller.workspace)),
-      cli: cliOf(caller.harness),
-      comments: commentRouteOf(caller.harness, conn?.caps, !!conn?.caps.wake),
-      ...(where.remote && where.origin ? { remote: where.origin } : {}),
-    });
+    const steps = quickstartSteps({ ...this.stepsOptions(caller), ...(where.remote && where.origin ? { remote: where.origin } : {}) });
     const reuse = harnessProfile(caller.harness).policy?.reuse ?? 'workspace';
     const existing = reuse === 'none' ? null : this.similarTo(top, `${args.title ?? ''} ${args.intent ?? args.query ?? ''}`, caller, reuse);
     return {
@@ -1813,6 +1933,40 @@ export class Tools {
     return template ? `${own}\n\n---\n\n${template}` : own;
   }
 
+  /**
+   * What a create's instructions are made of: the type's and, for one made with a template, the template's. Each by its
+   * id, uid, version and text, so another version, or one edited on this computer since, counts as another.
+   */
+  private instructionKeys(type: TypeInfo, template: TypeInfo | null): string[] {
+    return [type, ...(template ? [template] : [])].map((t) => JSON.stringify([t.id, t.uid, t.version, sha256(Buffer.from(skillBody(t) ?? ''))]));
+  }
+
+  /** Whether creates have sent the caller's session these instructions. Never for a caller without a session. */
+  private wasSent(caller: SessionRef, type: TypeInfo, template: TypeInfo | null): boolean {
+    const sent = caller.session ? this.sent.get(sessionKeyOf(caller) ?? '') : undefined;
+    return !!sent && this.instructionKeys(type, template).every((key) => sent.has(key));
+  }
+
+  /** Remembers that a create sent them. */
+  private rememberSent(caller: SessionRef, type: TypeInfo, template: TypeInfo | null): void {
+    const session = caller.session ? sessionKeyOf(caller) : null;
+    if (!session) return;
+    const sent = this.sent.get(session) ?? new Set<string>();
+    for (const key of this.instructionKeys(type, template)) sent.add(key);
+    this.sent.delete(session);
+    this.sent.set(session, sent);
+    if (this.sent.size > SENT_SESSIONS_MAX) this.sent.delete(this.sent.keys().next().value!);
+  }
+
+  /** quickstart's sentence for a type whose instructions this session was sent, and only then. */
+  private sentNote(named: ListedType, caller: SessionRef): string | null {
+    const template = isTemplateType(named) ? named : null;
+    // The base the create call makes when it names none.
+    const type = template ? this.o.types.get(templateBaseOf(template, undefined), caller.workspace) : named;
+    if (!type || !this.wasSent(caller, type, template)) return null;
+    return `This session was already sent the instructions of ${named.id}: if they are still in your context, add have_instructions: true to the create call, and they are not repeated.`;
+  }
+
   /** `Artifact move`: files the artifact in a library folder, or at the top level (`top`). */
   private moveToFolder(args: ArtifactArgs, caller: SessionRef): ToolCallResult {
     const record = this.o.store.require(args.url);
@@ -2055,6 +2209,9 @@ export class Tools {
       opening = 'after_first_write';
     }
     const openEarly = type.openArtifacts?.openEarly === true;
+    // The agent says it still has the instructions: left out only when this session was in fact sent the same ones.
+    const held = args.have_instructions === true && this.wasSent(caller, type, template);
+    this.rememberSent(caller, type, template);
     const notes = [
       ...(autoInstalled ? [this.autoInstallNote(autoInstalled)] : []),
       ...this.updatedNote(update),
@@ -2066,6 +2223,8 @@ export class Tools {
       ...(auto ? [autoNote(this.o.link?.autoTarget?.() ?? null)] : []),
       ...capabilityNotes(record.capabilities),
       ...(started?.notes ?? []),
+      // Otherwise the template's section of the instructions says it.
+      ...(held && started?.copied ? [`This artifact's first content was copied from the template's starter (${started.copied} file${started.copied === 1 ? '' : 's'}): read it, then change it to fit the person's material.`] : []),
       ...(restricted ? [restrictionNote(restricted, type.id)] : []),
     ];
     return {
@@ -2078,7 +2237,9 @@ export class Tools {
       ...(opening ? { open: opening } : args.open && args.open !== 'never' ? { note: this.cardsFor(caller) || this.o.harnesses().canShow(caller) ? this.showing(openEarly ? OPEN_EARLY_YOURSELF : OPEN_YOURSELF, caller) : OPEN_NOT_AVAILABLE } : {}),
       ...(actions?.length ? { actions } : {}),
       ...this.rulesOf(caller),
-      instructions: this.instructionsFor(type, record, actions, opening, caller, template ? { template, copied: started?.copied ?? 0 } : undefined, status.text),
+      ...(held
+        ? { type_folder: type.dir, instructions_note: heldNote(type, template) }
+        : { instructions: this.instructionsFor(type, record, actions, opening, caller, template ? { template, copied: started?.copied ?? 0 } : undefined, status.text) }),
       ...this.noticeFields(template ?? type),
       source: typeSourceOf(template ?? type).source,
       ...(template ? this.templateResult(template, type) : this.startResult(type)),
@@ -3189,14 +3350,18 @@ export class Tools {
       if (args.to === undefined) {
         const { facts, targets, last } = await send.facts(record.id, typeof args.tab === 'string' ? args.tab : undefined);
         const mayModify = this.sessionMay(caller).modify !== false;
-        const places = targets.map((target) => ({
-          ...agentTarget(target, mayModify),
-          ...(target.titleMax ? { titleMax: target.titleMax } : {}),
-          fields: target.fields,
-          update: target.update,
-          ...(target.problem ? { problem: target.problem } : {}),
-          ...(last[target.name] ? { last: last[target.name] } : {}),
-        }));
+        const places = targets.map((target) => {
+          const filled = sendFilled(target.fields, facts, last[target.name]?.fields);
+          return {
+            ...agentTarget(target, mayModify),
+            ...(target.titleMax ? { titleMax: target.titleMax } : {}),
+            fields: target.fields,
+            ...(Object.keys(filled).length ? { filled } : {}),
+            update: target.update,
+            ...(target.problem ? { problem: target.problem } : {}),
+            ...(last[target.name] ? { last: last[target.name] } : {}),
+          };
+        });
         const allowed = places.filter((target) => target.allowed);
         return {
           title: facts.title,
@@ -3207,7 +3372,7 @@ export class Tools {
           note: !mayModify ? SEND_READ_ONLY : !targets.length
             ? `Nothing is set up to send this to. ${sendSetup()}`
             : [
-                ...(allowed.length ? [SEND_HOW] : []),
+                ...(allowed.length ? [SEND_HOW, ...draftWords(allowed)] : []),
                 ...(allowed.length < targets.length ? [`${allowed.length ? 'A target with allowed: false' : 'Sending there'} needs the person's leave first: ${sendFromPanel()}`] : []),
                 `A target that is not ready is the person's to complete in ${placeName('settings', 'Settings → Send targets')}.`,
               ].join(' '),

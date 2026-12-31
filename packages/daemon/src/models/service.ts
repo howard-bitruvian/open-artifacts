@@ -56,8 +56,15 @@ export interface SampleArtifact {
   title: string;
   /** For a page of a third-party type: the dialog's line saying so. */
   typeNotice?: string;
+  /**
+   * Only a permission for this artifact covers it, not one for its type or for every page: a guest of the local network
+   * changed its page.
+   */
+  ownOnly?: boolean;
   /** The page declares `sample: {images: true}` (as its record says; the Type API request says it for a call). */
   imagesDeclared?: boolean;
+  /** The page declares `sample: {webSearch: true}` (as its record says). */
+  webSearchDeclared?: boolean;
   /** The app whose session owns the artifact (its Harness source is offered first). */
   owner?: { harness: string; session?: string | null; workspace?: string | null };
   /** The apps that opened a view of it. */
@@ -129,6 +136,7 @@ export class ModelService {
       keyChoices: () => this.#keyChoices(),
       sourceOf: (ref, context) => this.sourceOf(ref, context),
       harnessChoices: (context) => options.harnesses?.choices({ owner: context?.owner?.harness ?? null, openers: context?.openers ?? [] }) ?? [],
+      scopesFor: (context) => ((context as DaemonCallContext).ownOnly ? ['artifact'] : ['artifact', 'type', 'all']),
       used: (id) => this.usage.used(id),
       emit: options.emit,
       shellShowing: options.shellShowing,
@@ -306,8 +314,11 @@ export class ModelService {
       typeId: artifact.typeId,
       // What the artifact record declares, never what the request says of itself.
       imagesDeclared: artifact.imagesDeclared === true,
+      // An editor has no page declaring it, so its calls never search.
+      webSearchDeclared: artifact.webSearchDeclared === true && body.runtime !== 'editor',
       view,
       title: artifact.title,
+      ...(artifact.ownOnly ? { ownOnly: true } : {}),
       ...(artifact.typeNotice ? { typeNotice: artifact.typeNotice } : {}),
       ...(artifact.owner ? { owner: artifact.owner } : {}),
       ...(artifact.openers?.length ? { openers: artifact.openers } : {}),
@@ -370,14 +381,16 @@ export class ModelService {
   }
 
   /** `type.sample.limits`: a view's {@link SampleLimits}, asking nobody. */
-  async limits(artifact: SampleArtifact, images: boolean): Promise<SampleLimits> {
+  async limits(artifact: SampleArtifact, images: boolean, webSearch = false): Promise<SampleLimits> {
     await this.refreshHarnesses();
     const context: Omit<DaemonCallContext, 'view'> = {
       artifactId: artifact.id,
       typeId: artifact.typeId,
-      // Only what the artifact record declares: a request never adds images to it.
+      // Only what the artifact record declares: a request never adds images or web search to it.
       imagesDeclared: images && artifact.imagesDeclared === true,
+      webSearchDeclared: webSearch && artifact.webSearchDeclared === true,
       title: artifact.title,
+      ...(artifact.ownOnly ? { ownOnly: true } : {}),
       ...(artifact.owner ? { owner: artifact.owner } : {}),
       ...(artifact.openers?.length ? { openers: artifact.openers } : {}),
     };
@@ -505,7 +518,9 @@ export class ModelService {
     const pending = this.consent.pending().filter((ask) => !artifact || ask.artifactId === artifact.id);
     if (!artifact) return { grants, pending };
     const imagesDeclared = artifact.imagesDeclared === true;
-    return { grants, effective: { artifactId: artifact.id, ...this.grants.lookup(artifact.id, artifact.typeId, imagesDeclared) }, imagesDeclared, pending };
+    const webSearchDeclared = artifact.webSearchDeclared === true;
+    const effective = { artifactId: artifact.id, ...this.grants.lookup(artifact.id, artifact.typeId, imagesDeclared, artifact.ownOnly, webSearchDeclared) };
+    return { grants, effective, imagesDeclared, ...(webSearchDeclared ? { webSearchDeclared } : {}), pending };
   }
 
   /** `usage.summary`, every artifact's or one's. */
@@ -517,6 +532,15 @@ export class ModelService {
   /** Writes the usage still counting (the refusals of this minute) and stops its timer. */
   close(): void {
     this.usage.close();
+  }
+
+  /**
+   * A guest of the local network is changing the artifact's page: what the person allowed it is taken back
+   * ({@link GrantStore.guestEdited}), and a question open now, which is about the page as it was, is closed.
+   */
+  guestEdited(artifactId: string, why: string): boolean {
+    this.consent.dropAsk(artifactId, why);
+    return this.grants.guestEdited(artifactId);
   }
 
   forget(artifactId: string): boolean {

@@ -7,7 +7,8 @@
  * `useCameUp` says which try is on show.
  */
 
-import { FilmSoundPlayer, takeKey, type FilmSoundInput } from '@openartifactsai/motion-audio';
+import { FilmSoundPlayer, speechTimingNotes, spokenBuffer, type FilmSoundInput } from '@openartifactsai/motion-audio';
+import { recordingSettings } from '../host/recording-settings.ts';
 import {
   HAND_TITLES_MODULE,
   TUNED_MODULE,
@@ -53,12 +54,14 @@ export interface FilmEngineOptions {
 }
 
 export function clockFromMeta(meta: StageMeta, records: FilmRecords): ReturnType<typeof buildClock> {
+  const { sceneSpan } = recordingSettings();
   return buildClock(
     meta.parts.map((part) => ({
       key: part.key,
       name: part.own,
       dur: filmSeconds(part.nat),
       start: part.a0,
+      ...(sceneSpan ? { span: sceneSpan } : {}),
       ...(part.trim !== undefined ? { whole: filmSeconds(part.trim.was), trimFrom: filmSeconds(part.trim.from) } : {}),
       ...(part.split !== undefined ? { piece: { of: part.split.of, from: filmSeconds(part.split.from), was: filmSeconds(part.split.was) } } : {}),
     })),
@@ -82,6 +85,8 @@ interface FilmTrying {
   tries: { code: FilmTryCode; stageFilm: StageFilm }[];
   at: number;
   revision: number;
+  /** The load it belongs to. */
+  token: number;
 }
 
 export class FilmEngine {
@@ -123,6 +128,9 @@ export class FilmEngine {
   }
   #mode: RenderMode = 'rough';
   #loadToken = 0;
+  /** The load the stage came up with last, or failed at. */
+  #settledToken = 0;
+  readonly #shownListeners = new Set<() => void>();
   #timer: ReturnType<typeof setTimeout> | undefined;
   #stops: (() => void)[] = [];
 
@@ -137,11 +145,13 @@ export class FilmEngine {
       title: STAGE_TITLE,
       events: {
         ready: (message) => this.#ready(message),
+        restoring: () => this.playback.waitForStage(),
         presented: (seq) => this.playback.presented(seq),
         error: (phase, message, stack) => {
           const at = phase === 'render' ? this.playback.time : null;
           this.playback.halt();
           useFilm.setState({ stage: phase === 'load' ? 'error' : useFilm.getState().stage, stageProblem: { phase, message, stack, at } });
+          if (phase === 'load') this.#settle();
         },
         console: (level, text) => addConsoleLine({ level, text }),
         link: (href) => openLink(href),
@@ -266,6 +276,26 @@ export class FilmEngine {
     return this.#holds > 0;
   }
 
+  /** The film's documents changed, and the film on show is still the one before. */
+  get changing(): boolean {
+    return this.#timer !== undefined || this.#settledToken !== this.#loadToken;
+  }
+
+  /** Ends the next time a change is on show, or failed to be. More may be on their way then ({@link changing}). */
+  nextShown(): Promise<void> {
+    return new Promise((resolve) => void this.#shownListeners.add(resolve));
+  }
+
+  /** Ends once the film on show has every change made to it so far, and its narration was given to the sound player. */
+  async whenSettled(): Promise<void> {
+    for (;;) {
+      while (this.changing) await this.nextShown();
+      const voice = this.#voice;
+      await voice;
+      if (!this.changing && voice === this.#voice) return;
+    }
+  }
+
   pullFrame(t: PlaySeconds, scale: number): Promise<FrameMessage> {
     return this.stage.pullFrame({ t, scale, smallMedia: false, readFx: true, smooth: true });
   }
@@ -291,7 +321,21 @@ export class FilmEngine {
     this.#timer = setTimeout(() => {
       this.#timer = undefined;
       this.#decode();
+      // A change that loads nothing is on show already.
+      if (!this.changing) this.#tellShown();
     }, this.#debounceMs);
+  }
+
+  /** The load tried last is on show, or failed. */
+  #settle(): void {
+    this.#settledToken = this.#trying?.token ?? this.#loadToken;
+    this.#tellShown();
+  }
+
+  #tellShown(): void {
+    const waiting = [...this.#shownListeners];
+    this.#shownListeners.clear();
+    for (const shown of waiting) shown();
   }
 
   #decode(): void {
@@ -359,7 +403,7 @@ export class FilmEngine {
       code,
       stageFilm: index === 0 ? stageFilm : { ...stageFilm, script: code.script, modules: stageModules(code) },
     }));
-    const trying: FilmTrying = { held: recordsHeld(applied), tries, at: 0, revision };
+    const trying: FilmTrying = { held: recordsHeld(applied), tries, at: 0, revision, token };
     if (this.#holds > 0) this.#heldTrying = trying;
     else this.#loadTry(trying);
   }
@@ -392,9 +436,14 @@ export class FilmEngine {
     const token = this.#loadToken;
     const film = this.#film;
     let voicesReady = message.narration === null || message.narration.lines.length === 0 || message.narration.hush === 'all';
+    let checked: FilmSoundInput['narration'] = null;
     const give = (input: FilmSoundInput): void => {
       const narration = input.narration;
-      if (narration && !voicesReady) voicesReady = narration.plan.lines.every((line) => narration.takes.has(takeKey(line)));
+      if (narration && checked !== narration) {
+        checked = narration;
+        if (!voicesReady) voicesReady = narration.plan.lines.every((line) => spokenBuffer(narration, line) !== undefined);
+        for (const text of speechTimingNotes(narration, meta.duration)) addConsoleLine({ level: 'warn', text });
+      }
       this.sound.load(input);
       tell(this.#soundListeners, input);
     };
@@ -415,6 +464,7 @@ export class FilmEngine {
         toast.add({ title: SOUND_FAILED });
         return false;
       });
+    this.#settle();
   }
 
   /** Says which try came up; a later try is the film the stills and frames are taken of from now on. */

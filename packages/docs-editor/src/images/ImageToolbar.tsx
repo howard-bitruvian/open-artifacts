@@ -18,12 +18,13 @@ import { getDocs } from '../app/store.ts';
 import { mayExportDoc } from '../topbar/export.ts';
 import { cropOf } from '../editor/node-views.ts';
 import { useProposedEdits } from '../suggest/mode.ts';
-import { type ImageAlign, IMAGE_ALIGNS, canViewLarger, copyImage, deleteImage, downloadImage, findTarget, imageAlignOf, onPicture, openAltText, removeHiddenCropPart, setImageAlign, setImageSize, startCrop, viewLarger } from './actions.ts';
+import { type ImageAlign, IMAGE_ALIGNS, canViewLarger, copyImage, deleteImage, downloadImage, downloadVideo, findTarget, imageAlignOf, onPicture, openAltText, removeHiddenCropPart, setImageAlign, setImageSize, startCrop, viewLarger } from './actions.ts';
 import { CAPTION_WORDS, addCaption, captionAction, editCaption, removeCaption } from './captions.ts';
 import { IMAGE_SIZES, showsVideo, sizeOf } from './geometry.ts';
 import { type ImageTarget, getImages, setImages, useImages } from './store.ts';
 import { canAddImages, replaceImage } from './upload.ts';
 import { openVideoLink } from './video-link.ts';
+import { useHeldReason } from '../offline/held.ts';
 import { openRegenerate, useRegenerateOffer } from './regenerate.ts';
 import type { MediaBox } from './useMediaBox.ts';
 
@@ -34,8 +35,8 @@ const GAP = 8;
 /** Keeps the editor's selection (and its keyboard) while a button of the bar is pressed. */
 const keepSelection = (event: MouseEvent) => event.preventDefault();
 
-/** Saves a downloaded picture where the doc's exports go, when the person may export. */
-async function saveImage(name: string, data: Blob): Promise<void> {
+/** Saves a downloaded picture or video where the doc's exports go, when the person may export. */
+async function saveMedia(name: string, data: Blob): Promise<void> {
   const { downloads } = session();
   await assertMayExport(downloads);
   await saveFile(downloads, name, data);
@@ -46,9 +47,9 @@ const ALIGN_ICONS: Record<ImageAlign, typeof AlignLeft> = { left: AlignLeft, cen
 /** Comment and React, as the selection toolbar offers them, for the picture. */
 const PICTURE_ACTIONS: readonly SelectionActionKey[] = ['comment', 'react'];
 
-function downloadSelected(target: ImageTarget): void {
+function downloadSelected(target: ImageTarget, video: boolean): void {
   const { project, activeTab } = getDocs();
-  void downloadImage(target, project?.files.find(file => file.id === activeTab)?.name, saveImage);
+  void (video ? downloadVideo : downloadImage)(target, project?.files.find(file => file.id === activeTab)?.name, saveMedia);
 }
 
 export function ImageToolbar({ target, box, writable, onMenu }: { target: ImageTarget; box: MediaBox; writable: boolean; onMenu: (open: boolean) => void }): ReactNode {
@@ -213,11 +214,12 @@ function PictureMenuItems({ target, writable }: { target: ImageTarget; writable:
   const node = found?.node ?? null;
   const size = sizeOf(node?.attrs.width);
   const caption = writable && found ? captionAction(found.view.state, found.pos) : null;
-  // A video has no picture to copy, crop or describe: its menu sizes, places and removes it.
+  // A video has no picture to copy, crop or describe: its menu downloads, sizes and removes it. One on YouTube has no file here.
   const video = showsVideo(node?.attrs);
   const hosted = hostedVideoOf(node?.attrs);
   const hasHiddenCrop = !video && !suggesting && !!cropOf(node?.attrs.crop);
   // A generated picture (one with a provenance record) can be made again; an ordinary photo gets nothing new.
+  const held = useHeldReason();
   const regenerate = useRegenerateOffer(writable && !video && !suggesting ? node?.attrs.blob : null);
   return (
     <>
@@ -236,9 +238,9 @@ function PictureMenuItems({ target, writable }: { target: ImageTarget; writable:
           {uiText('Copy image')}
         </ChromeMenuItem>
       )}
-      {allowed && mayExportDoc() && !video ? (
-        <ChromeMenuItem icon={<Download className="size-4" />} onSelect={() => downloadSelected(target)}>
-          {uiText('Download image')}
+      {allowed && mayExportDoc() && !hosted ? (
+        <ChromeMenuItem icon={<Download className="size-4" />} onSelect={() => downloadSelected(target, video)}>
+          {video ? uiText('Download video') : uiText('Download image')}
         </ChromeMenuItem>
       ) : null}
       <ChromeMenuItem icon={<Link className="size-4" />} shortcut={formatChord('Mod-Alt-l')} onSelect={() => editorActions.copyPlaceLink()}>
@@ -257,7 +259,7 @@ function PictureMenuItems({ target, writable }: { target: ImageTarget; writable:
             </ChromeMenuItem>
           )}
           {regenerate ? (
-            <ChromeMenuItem icon={<Sparkles className="size-4" />} onSelect={() => openRegenerate(target, regenerate)}>
+            <ChromeMenuItem icon={<Sparkles className="size-4" />} disabled={!!held} reason={held} onSelect={() => openRegenerate(target, regenerate)}>
               {uiText('Regenerate image…')}
             </ChromeMenuItem>
           ) : null}

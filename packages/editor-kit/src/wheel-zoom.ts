@@ -7,6 +7,8 @@
  * trackpad's two-finger scroll zooms too. A pinch zooms either way.
  */
 
+import { COMMENTS_HOST, COMMENTS_PINCH, listenForPinch, type Pinch, type SafariGesture } from './collab/pinch.ts';
+
 const KEY = 'open-artifacts-canvas-wheel-zoom';
 
 const listeners = new Set<() => void>();
@@ -44,21 +46,19 @@ export function onWheelZoomsChange(listener: () => void): () => void {
   };
 }
 
-type SafariGesture = Event & { clientX: number; clientY: number; scale: number };
-type Pinch = WheelEvent | SafariGesture;
-
-/** A trackpad pinch is a modified wheel, or Safari's gesture events. Ordinary scrolls belong to the control. */
-function listenForPinch(element: HTMLElement, take: (event: Pinch) => void, signal: AbortSignal): void {
-  const options = { passive: false, signal };
-  element.addEventListener('wheel', event => {
-    if (event.cancelable && (event.ctrlKey || event.metaKey)) take(event);
-  }, options);
-  for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
-    element.addEventListener(type, event => take(event as SafariGesture), options);
-  }
+/** Whether a pinch is over the comments. An event from inside a layer's shadow root has its host as the target. */
+export function overComments(target: EventTarget | null): boolean {
+  return target instanceof Element && !!target.closest(`[${COMMENTS_HOST}]`);
 }
 
-const TOOLBAR_PINCH = 'oa-toolbar-pinch';
+/** Pinches on `area`, those the comments pass along included. */
+function listenOverComments(area: HTMLElement | Window, take: (event: Pinch, target: EventTarget | null) => void, signal: AbortSignal): void {
+  listenForPinch(area, event => take(event, event.target), signal);
+  area.addEventListener(COMMENTS_PINCH, event => {
+    const inner = (event as CustomEvent<Pinch>).detail;
+    if (inner instanceof Event) take(inner, event.target);
+  }, { signal });
+}
 
 /** A fixed control with no zoomable content behind it, such as a title bar. */
 export function blockTrackpadZoom(element: HTMLElement): () => void {
@@ -67,14 +67,18 @@ export function blockTrackpadZoom(element: HTMLElement): () => void {
   return () => controller.abort();
 }
 
-/** The comments layer keeps wheels inside its shadow root. Offer only a pinch to the surrounding canvas.
- * Cancelling the inner event also cancels the original wheel (collab/cds/shield.ts). */
-export function passToolbarPinches(bar: HTMLElement): () => void {
+/** For an editor with a zoom of its own, while it is open: a trackpad pinch that no view took does nothing, rather than
+ * enlarge the page with every control on it. That is one over a panel, a menu or what lies behind it, a dialog, a film,
+ * or comments beside the view. It listens on the window, so after all of them.
+ *
+ * The browser keeps the pinch on a touch screen (Safari tells fingers and trackpads alike), and while `left` says so: a
+ * show fills the window, or the person chose the browser's zoom. */
+export function keepPageScale(left: () => boolean = () => false): () => void {
   const controller = new AbortController();
-  listenForPinch(bar, event => {
-    if (!event.composed && !event.defaultPrevented) {
-      bar.dispatchEvent(new CustomEvent(TOOLBAR_PINCH, { bubbles: true, composed: true, detail: event }));
-    }
+  listenOverComments(window, event => {
+    // Command with the wheel is an ordinary scroll here, not a zoom.
+    if (event instanceof WheelEvent && !event.ctrlKey) return;
+    if (!left() && !matchMedia('(pointer: coarse)').matches) event.preventDefault();
   }, controller.signal);
   return () => controller.abort();
 }
@@ -86,7 +90,7 @@ export function watchCanvasPinches(area: HTMLElement, surface: HTMLElement, hand
   gesture(event: SafariGesture): void;
 }): () => void {
   const controller = new AbortController();
-  const take = (event: Pinch, target = event.target) => {
+  const take = (event: Pinch, target: EventTarget | null) => {
     if (event.defaultPrevented || !handlers.enabled(target)) return;
     if (surface.closest('[inert]') || surface.checkVisibility?.() === false) return;
     const { clientX: x, clientY: y } = event;
@@ -96,11 +100,7 @@ export function watchCanvasPinches(area: HTMLElement, surface: HTMLElement, hand
     if (event instanceof WheelEvent) handlers.wheel(event);
     else handlers.gesture(event);
   };
-  listenForPinch(area, take, controller.signal);
-  area.addEventListener(TOOLBAR_PINCH, event => {
-    const inner = (event as CustomEvent<Pinch>).detail;
-    if (inner instanceof Event) take(inner, event.target);
-  }, { signal: controller.signal });
+  listenOverComments(area, take, controller.signal);
   return () => controller.abort();
 }
 

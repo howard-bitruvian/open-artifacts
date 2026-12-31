@@ -22,6 +22,7 @@ import {
   laidPartsEnd,
   laidSaidLines,
   laidSceneKey,
+  laidSpan,
   mergeLaid,
   parseLaidRecord,
   serializeLaidRecord,
@@ -33,9 +34,11 @@ import {
   type TitleInk,
 } from '@openartifactsai/motion-core';
 import { useComments } from '../comments/comments.ts';
+import { goTo } from '../engine/actions.ts';
 import { filmEngine } from '../engine/engine-context.ts';
 import { pushUndo } from '../engine/undo.ts';
 import { useFilm, type FilmState } from '../stores/film.ts';
+import { usePlayback } from '../stores/playback.ts';
 import { useUi } from '../stores/ui.ts';
 import { TWEAKS_PANEL } from '../tweaks/panel-id.ts';
 import { agentName, useWorking } from '../stores/working.ts';
@@ -64,7 +67,16 @@ export const laidNow = (): LaidRecord => readRecord(LAID_MODULE, parseLaidRecord
 
 /** The scenes as laid items see them, from the timeline's parts. */
 export function laidPartsOf(parts: readonly ClockPart[]): LaidPart[] {
-  return parts.map((part, index) => ({ key: laidSceneKey(part.key, index), start: part.playStart, dur: part.playDur, label: part.label }));
+  return parts.map((part, index) => {
+    const trim = part.whole === undefined ? undefined : { from: part.trimFrom ?? 0, was: part.whole };
+    return {
+      key: laidSceneKey(part.key, index),
+      start: part.playStart,
+      dur: part.playDur,
+      label: part.label,
+      ...(part.piece && { split: { ...part.piece, length: part.filmDur, ...(trim && { trim }) } }),
+    };
+  });
 }
 
 export const laidParts = (): LaidPart[] => laidPartsOf(useFilm.getState().clock?.parts ?? []);
@@ -128,6 +140,16 @@ export function previewLaid(record: LaidRecord | null): void {
 
 export function selectLaid(id: string | null): void {
   if (useLaidUi.getState().selected !== id) useLaidUi.setState({ selected: id, card: false });
+}
+
+/** Moves the playhead into an item when it does not show there: to its start, or `lead` seconds into it (its middle at most). */
+export function goIntoLaid(shown: LaidItem, lead = 0): void {
+  const item = laidItem(laidNow(), shown.id) ?? shown;
+  goTo(() => {
+    const span = laidSpan(item, laidParts(), laidEndNow());
+    const t = usePlayback.getState().time;
+    return span === null || (t >= span.start && t < span.end) ? null : span.start + Math.min((span.end - span.start) / 2, lead);
+  });
 }
 
 /** Opens (or closes) the card over the picked item's timeline row. */

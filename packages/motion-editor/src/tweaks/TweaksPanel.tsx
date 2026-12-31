@@ -5,7 +5,7 @@ import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { ChromeButton, Tip, ToolButton } from '@openartifactsai/editor-kit/react';
 import type { ClockPart } from '@openartifactsai/motion-core';
 import { useComments } from '../comments/comments.ts';
-import { pause, seekTo } from '../engine/actions.ts';
+import { goTo, pause } from '../engine/actions.ts';
 import { recordsWithChanges } from '../engine/records.ts';
 import { LaidPanel } from '../laid/LaidSection.tsx';
 import { useLaidInPanel } from '../laid/state.ts';
@@ -35,7 +35,7 @@ function stepScene(parts: readonly ClockPart[], index: number, by: number): void
   const to = sceneStep(parts, index, by);
   if (to === null) return;
   pause();
-  seekTo(to.time);
+  goTo(to.time);
 }
 
 function SceneNavigation({ parts, index }: { parts: readonly ClockPart[]; index: number }): ReactElement {
@@ -103,7 +103,7 @@ export function ControlsPanel(): ReactElement {
         <ControlGroups part={part} index={index} />
       ) : (
         <div className="p-4 text-xs text-chrome-muted">
-          {comments ? uiText('Leave comment mode to change the animation.') : uiText('Nothing to tweak here right now.')}
+          {comments ? uiText('Leave comment mode to change the edit.') : uiText('Nothing to tweak here right now.')}
         </div>
       )}
       <ResetAll />

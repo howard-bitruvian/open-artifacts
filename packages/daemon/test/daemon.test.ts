@@ -74,7 +74,7 @@ test('daemon.json and health', async () => {
   const health = await (await fetch(`${state.url}/__open-artifacts/health`)).json();
   // nodeChildren: how type servers run; plain Node runs child processes. `openArtifact` is the marker from before the
   // rename, for adapters of that time.
-  assert.deepEqual(health, { openArtifacts: 1, version: written.version, nodeChildren: { mode: 'process', reason: 'node', detail: 'plain Node.js runs child processes' }, openArtifact: 1 });
+  assert.deepEqual(health, { openArtifacts: 1, version: written.version, pid: written.pid, nodeChildren: { mode: 'process', reason: 'node', detail: 'plain Node.js runs child processes' }, openArtifact: 1 });
 });
 
 test('MCP: tools/list needs the token and lists the tools', async () => {
@@ -86,6 +86,87 @@ test('MCP: tools/list needs the token and lists the tools', async () => {
   const names = body.result.tools.map((t) => t.name);
   for (const name of ['Artifact', 'ArtifactData', 'ArtifactComments']) assert.ok(names.includes(name), name);
   assert.ok(!names.includes('ShowArtifact'), 'ShowArtifact is only for clients that show MCP Apps');
+});
+
+/**
+ * What Codex (0.147 and later) keeps of an MCP tool of a plugin: it adds a sentence that names the plugin to the
+ * description and cuts the result at 1,000 bytes; it drops the text of every argument when the schema, with an empty
+ * `properties` written into every object that has none, is over 5,000 bytes, and the arguments themselves when the whole
+ * declaration is over 8,000.
+ */
+test('MCP: every app gets the short tools, which fit what Codex gives its model; the whole ones when asked', async () => {
+  type Listed = { name: string; description: string; inputSchema: { properties: Record<string, { description?: string }> } };
+  const list = async (harness: string, headers: Record<string, string> = {}): Promise<Listed[]> => {
+    const response = await mcp({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, { 'X-Open-Artifacts-Harness': harness, ...headers });
+    return ((await response.json()) as { result: { tools: Listed[] } }).result.tools;
+  };
+  const bytes = (value: unknown): number => Buffer.byteLength(typeof value === 'string' ? value : JSON.stringify(value));
+  const tools = await list('codex');
+  assert.deepEqual(tools.map((tool) => tool.name), ['Artifact', 'ArtifactData', 'ArtifactComments']);
+  for (const { name, description, inputSchema } of tools) {
+    const said = `${description} This tool is part of plugin \`Open Artifacts\`.`;
+    assert.ok(bytes(said) <= 1_000, `${name}: the description is ${bytes(said)} bytes, Codex keeps 1000`);
+    assert.ok(bytes(inputSchema) + bytes('"properties":{},') * (JSON.stringify(inputSchema).split('"additionalProperties"').length - 1) <= 5_000, `${name}: the arguments are ${bytes(inputSchema)} bytes, over 5000 Codex drops their texts`);
+    assert.ok(bytes({ type: 'function', name, description: said, strict: false, parameters: inputSchema }) <= 8_000, `${name}: over 8000 bytes Codex drops the arguments`);
+  }
+  for (const harness of ['claude-code', 'cursor', 'some-other-app']) assert.deepEqual(await list(harness), tools, harness);
+  // `OPEN_ARTIFACTS_LOADING=always`, which the app's bridge passes on. The same arguments; Codex would cut the texts.
+  const always = { 'X-Open-Artifacts-Loading': 'always' };
+  const whole = await list('claude-code', always);
+  assert.deepEqual(await list('codex', always), tools);
+  assert.deepEqual(await list('claude-code', { 'X-Open-Artifacts-Loading': 'on-demand' }), tools);
+  for (const [i, tool] of tools.entries()) {
+    assert.deepEqual(Object.keys(tool.inputSchema.properties), Object.keys(whole[i]!.inputSchema.properties), tool.name);
+  }
+  assert.ok(bytes(whole[0]!.description) > 3_000);
+});
+
+test('MCP: an app that sends its model every tool whole gets the lean ones, and the whole ones when asked', async () => {
+  const ask = async (method: string, params: Record<string, unknown>, headers: Record<string, string> = {}) =>
+    ((await (await mcp({ jsonrpc: '2.0', id: 1, method, params }, { 'X-Open-Artifacts-Harness': 'copilot', ...headers })).json()) as { result: { tools: Array<Record<string, unknown>>; instructions: string } }).result;
+  const { tools } = await ask('tools/list', {});
+  const seen = tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+  assert.ok(JSON.stringify(seen).length <= 3_600, `${JSON.stringify(seen).length} characters in every request`);
+  assert.match(String(tools[0]!.description), /\/open-artifacts <type or template>/);
+  assert.match(JSON.stringify(tools[0]!.inputSchema), /"help"/);
+  const { instructions } = await ask('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'github-copilot', version: '1' } });
+  assert.ok(instructions.length <= 600 && instructions.includes('agentAccess: protected'), instructions);
+  const whole = await ask('tools/list', {}, { 'X-Open-Artifacts-Loading': 'always' });
+  assert.ok(JSON.stringify(whole.tools).length > 15_000);
+  // Those declare every argument, so none goes in args.
+  assert.ok('library_folder' in (whole.tools[0]!.inputSchema as { properties: object }).properties);
+});
+
+test('MCP: every app gets the short instructions, whole within what it keeps; the whole ones when asked', async () => {
+  const given = async (harness: string, capabilities: Record<string, unknown> = {}, headers: Record<string, string> = {}): Promise<string> => {
+    const params = { protocolVersion: '2025-06-18', capabilities, clientInfo: { name: 'codex-mcp-client', version: '1' } };
+    const response = await mcp({ jsonrpc: '2.0', id: 1, method: 'initialize', params }, { 'X-Open-Artifacts-Harness': harness, ...headers });
+    return ((await response.json()) as { result: { instructions: string } }).result.instructions;
+  };
+  const apps = { extensions: { 'io.modelcontextprotocol/ui': { mimeTypes: ['text/html;profile=mcp-app'] } } };
+  const short = await given('claude-code');
+  assert.match(short, /^<open_artifacts>[\s\S]*<\/open_artifacts>$/);
+  assert.ok(short.length <= 1_000, `${short.length}: in every request of every session`);
+  // Claude Code cuts the instructions of a server at 2,048 characters.
+  for (const harness of ['claude-code', 'cursor', 'kimi', 'some-other-app']) {
+    for (const capabilities of [{}, apps]) assert.ok((await given(harness, capabilities)).length <= 2_048, `${harness}: ${(await given(harness, capabilities)).length}`);
+  }
+  const whole = await given('claude-code', {}, { 'X-Open-Artifacts-Loading': 'always' });
+  assert.ok(whole.length > 10_000 && whole.includes('<making_artifacts>'));
+  for (const capabilities of [{}, apps]) {
+    const text = await given('codex', capabilities);
+    // A plugin's instructions reach the model as the first 1,000 bytes of the description of its tools' namespace.
+    const kept = Buffer.from(text).subarray(0, 1_000).toString();
+    assert.match(kept, /quickstart/, 'how to begin');
+    assert.match(kept, /ArtifactComments/, 'comments');
+    assert.match(kept, /agentAccess: protected/, 'the permission now');
+    for (const type of daemon.types.list(workspace).filter((t) => t.enabled && t.runnable && t.scope === 'builtin')) {
+      assert.match(kept, new RegExp(`[ ,]${type.id}[,.]`), `the type ${type.id}`);
+    }
+    assert.match(kept.trimEnd(), /<\/open_artifacts>$/, 'whole');
+    // What the app is told besides comes after it, for a server written in config.toml, which is not cut.
+    assert.equal(text.split('<open_artifacts>').length, 2, 'said once');
+  }
 });
 
 test('MCP Apps: the view asks for the network permission its frame needs', () => {
@@ -557,7 +638,8 @@ test('MCP bridge: refreshes daemon token on 401 after a daemon restart', async (
   });
   const call = (id: number, method: string, params: Record<string, unknown> = {}) =>
     new Promise<Record<string, unknown>>((resolveCall, rejectCall) => {
-      const timer = setTimeout(() => rejectCall(new Error(`timeout waiting for ${method}`)), 5000);
+      // The first answer waits for the bridge's process to start, which takes many seconds on a busy computer.
+      const timer = setTimeout(() => rejectCall(new Error(`timeout waiting for ${method}`)), 30_000);
       pending.set(id, (msg) => {
         clearTimeout(timer);
         pending.delete(id);

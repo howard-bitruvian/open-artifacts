@@ -1,8 +1,10 @@
+import { sliderText, useSpokenTips } from './slider-words.ts';
+import { captureDrag } from '../objects/press.ts';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactElement, type RefObject } from 'react';
 import { playSeconds } from '@openartifactsai/motion-core';
 import { announce } from '@openartifactsai/editor-kit';
 import { Tooltip, cn } from '@openartifactsai/ui';
-import { pause, play, seekTo } from '../engine/actions.ts';
+import { goTo, pause, play } from '../engine/actions.ts';
 import { selectChapters, selectDuration, selectFps, selectParts, useFilm } from '../stores/film.ts';
 import { usePlayback } from '../stores/playback.ts';
 import { useUi } from '../stores/ui.ts';
@@ -92,10 +94,13 @@ function HeightHandle(): ReactElement {
   };
   const grab = (event: ReactPointerEvent<HTMLDivElement>): void => {
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
     clicked.current = false;
     // A press that closes an open menu or dialog is not a click on the handle.
     drag.current = { x: event.clientX, y: event.clientY, height, moved: false, closing: document.querySelector(OPEN_POPUP) !== null };
+    captureDrag(event.currentTarget, event.nativeEvent, (point) => pull(point.clientY), (end) => {
+      if (end !== null) release(end.clientX);
+      else drag.current = null;
+    });
   };
   // A press only becomes a drag once the pointer has gone a few pixels, so a click on the edge changes nothing.
   const pull = (y: number): void => {
@@ -137,11 +142,6 @@ function HeightHandle(): ReactElement {
       onPointerDown={(event) => {
         if (event.button === 0) grab(event);
       }}
-      onPointerMove={(event) => {
-        if (event.currentTarget.hasPointerCapture(event.pointerId)) pull(event.clientY);
-      }}
-      onPointerUp={(event) => release(event.clientX)}
-      onPointerCancel={() => (drag.current = null)}
       onClick={step}
     />
     </Tooltip>
@@ -255,6 +255,7 @@ interface Click {
  * a thin line for a track.
  */
 function ScenesTrack({ keys, context, fps, rail, pins }: { keys: KeyMark[][]; context: LaneContext; fps: number; rail: RefObject<HTMLDivElement | null>; pins: boolean }): ReactElement {
+  const touch = useSpokenTips();
   const { total, width, spans } = context;
   const time = usePlayback((s) => s.time);
   const chapters = useFilm(selectChapters);
@@ -269,7 +270,11 @@ function ScenesTrack({ keys, context, fps, rail, pins }: { keys: KeyMark[][]; co
     useScenesUp.setState({ up: true });
     return () => useScenesUp.setState({ up: false });
   }, []);
-  const timeAt = (event: ReactPointerEvent): number => {
+  // A press lasts while the film may change under it: what it reads is as drawn now, not as it was when it began.
+  const drawn = useRef({ keys, total, spans });
+  drawn.current = { keys, total, spans };
+  const timeAt = (event: Pick<PointerEvent, 'clientX' | 'ctrlKey'>): number => {
+    const { keys, total } = drawn.current;
     const rect = rail.current?.getBoundingClientRect();
     if (!rect) return 0;
     const at = scrubTime(event.clientX - rect.left, total, rect.width, fps);
@@ -279,7 +284,6 @@ function ScenesTrack({ keys, context, fps, rail, pins }: { keys: KeyMark[][]; co
     if (event.button !== 0 || rail.current === null || !pressedOnSurface(event, rail.current)) return;
     const target = event.target as Element;
     if (target.closest('[data-scene-drag]') !== null) return;
-    rail.current.setPointerCapture(event.pointerId);
     const { playing, time: rested } = usePlayback.getState();
     const before = clicked.current;
     clicked.current = null;
@@ -291,35 +295,38 @@ function ScenesTrack({ keys, context, fps, rail, pins }: { keys: KeyMark[][]; co
     dropOffer();
     useRangeMark.setState({ from: null });
     pause();
-    seekTo(at);
+    goTo(at);
+    captureDrag(rail.current, event.nativeEvent, scrub, up);
   };
-  const move = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  const scrub = (event: PointerEvent): void => {
     const held = scrubbing.current;
     if (held !== null) {
       held.moved ||= Math.abs(event.clientX - held.x) >= CLICK_PX;
       const at = timeAt(event);
-      seekTo(at);
+      goTo(at);
       const selecting = selects() ? draggedStretch(held.at, at, event.clientX - held.x) : null;
       useStretch.setState({ selecting });
       useUi.setState({ hoverTime: selecting === null ? null : playSeconds(at) });
-      return;
     }
+  };
+  const move = (event: ReactPointerEvent<HTMLDivElement>): void => {
+    if (scrubbing.current !== null) return;
     // The moment under the pointer, for the hover preview: none while a button is down (a drag) or outside the cards.
     const over = event.target instanceof Element && event.currentTarget.contains(event.target) && event.buttons === 0 && useSceneDrag.getState().drag === null;
     const t = over ? playSeconds(timeAt(event)) : null;
     if (useUi.getState().hoverTime !== t) useUi.setState({ hoverTime: t });
   };
-  const up = (event: ReactPointerEvent<HTMLDivElement>): void => {
+  const up = (event: PointerEvent | null): void => {
     const held = scrubbing.current;
     if (held === null) return;
     scrubbing.current = null;
     const { selecting } = useStretch.getState();
     useStretch.setState({ selecting: null });
     useUi.setState({ hoverTime: null });
-    const done = event.type === 'pointerup';
+    const done = event !== null;
     const now = usePlayback.getState().time;
     if (held.card && !held.moved && done) {
-      const span = spanAt(spans, now);
+      const span = spanAt(drawn.current.spans, now);
       if (span !== null) pickSpan(span);
     }
     if (held.resume) play();
@@ -354,7 +361,7 @@ function ScenesTrack({ keys, context, fps, rail, pins }: { keys: KeyMark[][]; co
   const room = pinRow + STEM_ROOM_PX + foldRoom;
   const x = `${(Math.min(time, total) / total) * 100}%`;
   return (
-    <div className="relative" style={{ paddingTop: room }}>
+    <div data-track-above="" className="relative" style={{ paddingTop: room }}>
       {pins ? <CommentLane total={total} width={width} height={room} lane={comments} /> : null}
       <LoopSpanBand total={total} top={pinRow + 3} />
       <StretchBar total={total} top={pinRow + 3} />
@@ -368,8 +375,6 @@ function ScenesTrack({ keys, context, fps, rail, pins }: { keys: KeyMark[][]; co
         className={cn('relative cursor-pointer touch-none select-none', bare && 'h-5')}
         onPointerDown={down}
         onPointerMove={move}
-        onPointerUp={up}
-        onPointerCancel={up}
         onPointerLeave={() => useUi.setState({ hoverTime: null })}
         onMouseDown={(event) => {
           // The track takes the focus of a press that scrubs, not the card under it.
@@ -386,8 +391,8 @@ function ScenesTrack({ keys, context, fps, rail, pins }: { keys: KeyMark[][]; co
           aria-valuemin={0}
           aria-valuemax={Math.floor(total)}
           aria-valuenow={Math.floor(time)}
-          aria-valuetext={spokenPosition(time, total, chapter)}
-          aria-describedby={paged !== null ? 'video-page-keys' : undefined}
+          aria-valuetext={sliderText(touch, spokenPosition(time, total, chapter), paged ? words.pageKeysHint(paged) : undefined)}
+          aria-describedby={!touch && paged !== null ? 'video-page-keys' : undefined}
           className="absolute inset-0 outline-none"
           onFocus={(event) => useUi.setState({ playheadKeys: scrubbing.current === null && event.currentTarget.matches(':focus-visible') })}
           // A press takes the focus without its ring; a key brings it.

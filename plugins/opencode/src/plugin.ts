@@ -5,6 +5,8 @@
  *   the daemon's own schemas. A call names its session (`caller`: the OpenCode session and its folder), so the
  *   artifacts it makes belong to that session. A daemon error fails the call, with the whole answer as its text; the
  *   person's stop ends the wait.
+ * - On demand, unless the `loading` option or `OPEN_ARTIFACTS_LOADING` says `always`: a session starts with a short text
+ *   and one small tool, `open_artifacts`, and gets those three when it first needs them (`on-demand.ts`).
  * - Comments and edit requests from artifact pages wake the session that owns the artifact: the owner's words become a
  *   user message, anyone else's (a collaborator's, the system's) a synthetic message the model reads but never takes
  *   for the person's words. Either starts a turn when the session is idle and goes into the running turn otherwise.
@@ -25,8 +27,8 @@
  * server for cards, which can start the daemon during discovery. When a daemon already runs, the plugin connects when
  * it loads, so comments reach the sessions.
  */
-import { adoptLegacyEnv, pluginOff, runtimeInfo } from '@openartifactsai/harness-kit';
-import type { ToolDefinition } from '@openartifactsai/protocol';
+import { adoptLegacyEnv, pluginOff, runtimeInfo, toolLoading } from '@openartifactsai/harness-kit';
+import { sessionPrompt, type ToolDefinition } from '@openartifactsai/protocol';
 import { COMMAND, HARNESS, Hub, type HubLocation, type OpenArtifactsOpenCodeOptions } from './hub.ts';
 import { findNode, NO_NODE_MESSAGE } from './node.ts';
 import { registerOpenRpc } from './open.ts';
@@ -82,6 +84,7 @@ export async function setup(ctx: OpenCodeContext, options: OpenArtifactsOpenCode
               hub.log(`open-artifacts tool ${definition.name}: ${messageOf(error)}`);
             }
           }
+          if (onDemand) editor.add(hub.later.tool(() => definitions.map((d) => d.name)));
         });
       })
       .catch((error: unknown) => hub.log(`open-artifacts tools: ${messageOf(error)}`)));
@@ -138,6 +141,8 @@ export async function setup(ctx: OpenCodeContext, options: OpenArtifactsOpenCode
     skillsUpdated: () => keepSkill(),
   };
   const hub = Hub.join(location, options);
+  const onDemand = toolLoading(options.loading ?? ctx.options?.loading, { warn: (message) => hub.log(`open-artifacts: ${message}`) }) === 'on-demand';
+  if (onDemand) hub.useShortTools();
 
   await registerTools(hub.definitions);
 
@@ -165,10 +170,17 @@ export async function setup(ctx: OpenCodeContext, options: OpenArtifactsOpenCode
     }
   }
 
-  // The always-on prompt, at the end of the agent loop's system prompt (not titles, summaries or compaction).
+  // The always-on prompt, at the end of the agent loop's system prompt (not titles, summaries or compaction). An agent's
+  // permissions may leave it some of the tools, or none.
   registrations.push(
     await ctx.session.hook('context', (event) => {
-      event.system.push({ type: 'text', text: hub.prompt });
+      const { tools } = event;
+      const text = onDemand
+        ? hub.later.context(event, hub.definitions.map((d) => d.name), hub.prompt)
+        : tools
+          ? sessionPrompt(hub.prompt, (name) => Object.hasOwn(tools, name))
+          : hub.prompt;
+      if (text) event.system.push({ type: 'text', text });
     }),
   );
 
@@ -180,6 +192,7 @@ export async function setup(ctx: OpenCodeContext, options: OpenArtifactsOpenCode
         // What follows the command is the prompt's text; the skill goes with it, so the model has its instructions.
         execute: async ({ sessionID, prompt, delivery }) => {
           const skills = prompt.skills ?? [];
+          hub.later.give(sessionID);
           await ctx.session.prompt({
             ...prompt,
             sessionID,

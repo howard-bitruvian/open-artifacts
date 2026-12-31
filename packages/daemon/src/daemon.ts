@@ -78,6 +78,7 @@ import {
   PWA_SW_PATH,
   serviceWorkerScript,
   webAppManifest,
+  shareExpiryWords,
   shellComputer,
   shellPath,
   VIEW_TICKET_PARAM,
@@ -216,12 +217,12 @@ import { Inbox } from './inbox.ts';
 import { linkedArtifacts, linkedRecord } from './linked-artifacts.ts';
 import { reportOf, RequestLedger } from './requests.ts';
 import { LinkHub, type RemoteArtifactStatus } from './link.ts';
-import { WebShareHub } from './web-share.ts';
+import { WebShareHub, readExpiresIn } from './web-share.ts';
 import { copyTypeFinder, keptOrigin } from './web-share-flatten.ts';
 import { sharePictures } from './web-share-pictures.ts';
 import { SiteRegistry } from './sites.ts';
 import { Shares } from './shares.ts';
-import { bridgeSession, callerFromRequest, handleMcp, uiFromRequest, type McpMessage, type McpReply } from './mcp.ts';
+import { bridgeSession, callerFromRequest, handleMcp, uiFromRequest, wholeFromRequest, type McpMessage, type McpReply } from './mcp.ts';
 import { McpEventsHub } from './mcp-events.ts';
 import type { PreviewRequest } from './mcp-preview.ts';
 import { nudgeableSession, nudgeReady, nudgeSession } from './nudge.ts';
@@ -279,7 +280,7 @@ import { CardPictures, cardAddress, pictureSize } from './card-pictures.ts';
 import { daemonChangelog } from './changelog.ts';
 import { remoteArchiveBytes, remoteErrorBody } from './remote-archive.ts';
 import { ownRuntime } from './client.ts';
-import { APP_PID_VARIABLE, startDaemonProcess } from '@openartifactsai/harness-kit';
+import { APP_PID_VARIABLE, macLaunchdSession, startDaemonProcess } from '@openartifactsai/harness-kit';
 import { pidOf, whenProcessGone } from '@openartifactsai/server-sdk/child';
 import { configSet, syncEveryOf, SYNC_EVERY_WORDS } from './config.ts';
 import { isSomeoneElses, ownerOf, ownersOnly } from './replica/mode.ts';
@@ -1381,6 +1382,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       pictures: (record) => sharePictures(record, { store: this.store, servers: this.servers, typeOf: (r) => this.typeOf(r), openPage: (r) => this.openPage(r), log }),
       defaultEndpoint: () => this.sites.defaultSnapshotEndpoint(),
       refusal: (endpoint) => this.sites.endpointRefusal(endpoint),
+      expiry: (endpoint) => this.sites.snapshotExpiry(endpoint),
       shareEnded: (id, share) => this.folderShares?.shareEnded(id, share),
       shareBack: (id, share, folders) => this.folderShares?.shareBack(id, share, folders),
       // A type with a page of its own goes to a service that does not show it as a page made with its type's page.
@@ -1691,6 +1693,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         return this.namedUpgrade(req, socket, head);
       },
       log,
+      devicesChanged: () => this.libraryEvent({ type: 'access/changed' }),
     });
     this.server = createServer((req, res) => {
       this.onRequest(req, res).catch((error: unknown) => {
@@ -2020,7 +2023,13 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       this.toolCalls += 1;
       this.statistics.used();
       try {
-        return await guard.call(name, args, caller, options ? (n, a, c) => call(n, a, c, options) : call);
+        let input = args;
+        try {
+          input = this.tools.input(name, args, caller);
+        } catch {
+          // The tool refuses it itself, with the same words.
+        }
+        return await guard.call(name, input, caller, options ? (n, a, c) => call(n, a, c, options) : call);
       } finally {
         this.toolCalls -= 1;
       }
@@ -2193,9 +2202,10 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
    * Sends an event to the Library event streams only: the Shells and the home page, not adapters or type servers. A
    * page's model use (`grant/ask`, `grant/answered`, `sample/used`) goes this way: the question is the person's to
    * answer, so it is not handed to the agent apps. So is where an upload to the share service stands (`webshare/*`), or
-   * a send to another service (`send/*`), and how a published artifact's local copy stands (`artifacts/sync`).
+   * a send to another service (`send/*`), how a published artifact's local copy stands (`artifacts/sync`), and who is
+   * signed in over HTTPS (`access/changed`).
    */
-  libraryEvent(event: SampleLibraryEvent | PageMcpLibraryEvent | SendLibraryEvent | Extract<LibraryEvent, { type: 'media/used' | 'webshare/progress' | 'webshare/account' | 'folders/progress' | typeof REPLICA_EVENT }>): void {
+  libraryEvent(event: SampleLibraryEvent | PageMcpLibraryEvent | SendLibraryEvent | Extract<LibraryEvent, { type: 'media/used' | 'webshare/progress' | 'webshare/account' | 'folders/progress' | 'access/changed' | typeof REPLICA_EVENT }>): void {
     const line = `data: ${JSON.stringify(event)}\n\n`;
     for (const res of this.eventClients) res.write(line);
   }
@@ -2636,7 +2646,14 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     // The daemon is for this computer; shared pages are the type servers'.
     if (!isLoopback(req.socket.remoteAddress) && !this.ownerRequests.has(req)) return this.notFound(req, res);
     if (p === '/__open-artifacts/health') {
-      const health: DaemonHealth = { openArtifacts: 1, version: VERSION, nodeChildren: nodeChildren() };
+      const session = macLaunchdSession();
+      const health: DaemonHealth = {
+        openArtifacts: 1,
+        version: VERSION,
+        pid: process.pid,
+        nodeChildren: nodeChildren(),
+        ...(session !== undefined && session !== 'Aqua' ? { launchdSession: session } : {}),
+      };
       // `openArtifact` too: a `harness-kit` from before the rename finds a running daemon by it.
       return sendJson(res, 200, withLegacyMarker(health));
     }
@@ -3149,6 +3166,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       // The copy was made with the same template, and a restricted page's copy is as restricted as it.
       ...(record.template ? { template: record.template } : {}),
       ...(record.restricted ? { restricted: record.restricted } : {}),
+      // As does one a guest changed: permissions for every page do not cover it.
+      ...(record.guestEditedAt ? { guestEditedAt: record.guestEditedAt } : {}),
       // The copy is filed where the original is.
       folderId: this.folders.liveId(record.folderId),
       ...(workspace ? { workspaceDirectory: workspace } : {}),
@@ -3430,7 +3449,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       ...(record.endedCopy && !record.remote ? { endedCopy: record.endedCopy } : {}),
       // Where a reader opens it: its own link (also when it was shared through a shared folder).
       webShare: record.share
-        ? { url: record.share.url, endpoint: record.share.endpoint, updated_at: record.share.updated_at, auto: record.share.auto, allow_copy: record.share.allow_copy }
+        ? { url: record.share.url, endpoint: record.share.endpoint, updated_at: record.share.updated_at, auto: record.share.auto, allow_copy: record.share.allow_copy, ...(record.share.expires_at ? { expires_at: record.share.expires_at } : {}) }
         : null,
       ...releaseView(record, type?.version ?? null),
       ...(this.requests.has(record.id) ? { requests: this.requests.of(record.id) } : {}),
@@ -4738,6 +4757,10 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       }
       case TYPE_API_ROUTES.touch: {
         const record = theirs(body.id);
+        if (body.guestPublish === true) {
+          this.guestPublishes(record);
+          return sendJson(res, 200, { ok: true });
+        }
         const title = typeof body.title === 'string' ? body.title.trim().slice(0, 200) : '';
         this.contentStamps.delete(record.root);
         const author = String(body.author ?? '');
@@ -4777,12 +4800,12 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       }
       case TYPE_API_ROUTES.sampleLimits: {
         const record = theirs(url.searchParams.get('id'));
-        return sendJson(res, 200, await this.models.limits(this.sampleArtifact(record), url.searchParams.get('images') === '1'));
+        return sendJson(res, 200, await this.models.limits(this.sampleArtifact(record), url.searchParams.get('images') === '1', url.searchParams.get('webSearch') === '1'));
       }
       case TYPE_API_ROUTES.sampleState: {
         // Read only: whether a call would go ahead without a consent dialog. A decline for one view is not counted here.
         const artifact = this.sampleArtifact(theirs(url.searchParams.get('id')));
-        return sendJson(res, 200, { state: this.models.grants.lookup(artifact.id, artifact.typeId, artifact.imagesDeclared === true).state });
+        return sendJson(res, 200, { state: this.models.grants.lookup(artifact.id, artifact.typeId, artifact.imagesDeclared === true, artifact.ownOnly, artifact.webSearchDeclared).state });
       }
       default:
         throw new OpenArtifactsError('not_found', `No Type API call ${name}.`);
@@ -4876,6 +4899,19 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     return { said, media: this.models.grants.read().artifacts?.[record.id]?.media ?? {} };
   }
 
+  /**
+   * A guest of the local network is about to change a page's files. The page runs as the person's when they open it, so
+   * what they had allowed it is taken back before the first byte is written.
+   */
+  private guestPublishes(record: ArtifactRecord): void {
+    const why = 'Someone the page is shared with has changed it.';
+    this.store.update(record.id, { guestEditedAt: new Date().toISOString(), updatedAt: record.updatedAt });
+    const taken = this.models.guestEdited(record.id, why);
+    this.pageMcp.dropAsks(record.id, why);
+    this.mediaConsent.dropArtifact(record.id, why);
+    if (taken) this.log(`audit: a guest changed the page ${record.id}: took back what it was allowed`);
+  }
+
   /** An artifact as a page's connector call needs it. */
   private mcpArtifact(record: ArtifactRecord): McpArtifact {
     const { typeNotice } = this.sampleArtifact(record);
@@ -4886,13 +4922,15 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
   private sampleArtifact(record: ArtifactRecord): SampleArtifact {
     const type = this.typeOf(record);
     const declared = record.capabilities?.sample;
-    const images = !!declared && typeof declared === 'object' && (declared as { images?: unknown }).images === true;
+    const declares = (what: 'images' | 'webSearch'): boolean => !!declared && typeof declared === 'object' && (declared as Record<string, unknown>)[what] === true;
     let typeNotice: string | undefined;
     if (type && type.scope !== 'builtin' && !type.trusted) {
       typeNotice =
         type.scope === 'installed'
           ? `This page comes from the type ${type.title}, installed from a package: it is not one of Open Artifacts' own.`
           : `This page comes from the type ${type.title} of a project folder you have not trusted: it is not one of Open Artifacts' own.`;
+    } else if (record.guestEditedAt) {
+      typeNotice = 'Someone you share this page with on your network has changed it since you made it.';
     }
     const owner = record.owner?.harness ? { harness: record.owner.harness, session: record.owner.session ?? null, workspace: record.owner.workspace ?? null } : null;
     const openers = this.harnesses.embed.openersOf(record.id);
@@ -4900,7 +4938,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       id: record.id,
       typeId: record.type,
       title: record.title,
-      imagesDeclared: images,
+      imagesDeclared: declares('images'),
+      ...(declares('webSearch') ? { webSearchDeclared: true } : {}),
+      ...(record.guestEditedAt ? { ownOnly: true } : {}),
       ...(typeNotice ? { typeNotice } : {}),
       ...(owner ? { owner } : {}),
       ...(openers.length ? { openers } : {}),
@@ -5136,7 +5176,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     if (from) return refuse(from);
     const reads: string[] = [S.sendList, S.sendFacts, S.sendPicture, S.sendRun];
     if (reads.includes(name) !== get) throw new OpenArtifactsError('invalid_argument', `${name} is a ${get ? 'write (POST)' : 'read (GET)'}.`, { status: 405 });
-    const setup: string[] = [S.sendSet, S.sendRemove, S.sendTest, S.sendSignIn, S.sendSignOut, S.sendAgent];
+    const setup: string[] = [S.sendSet, S.sendRemove, S.sendTest, S.sendCheck, S.sendSignIn, S.sendSignOut, S.sendAgent];
     if (setup.includes(name) && this.agentDenied(req, 'send-targets')) {
       return refuse(personDecides('Adding, changing, removing and testing send targets, signing in to them, and letting agents send there, are', 'settings', 'do it in Settings → Send targets on the home page, or with open-artifacts send targets in their own terminal'));
     }
@@ -5175,7 +5215,13 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         }
         case S.sendTest: {
           const result = await this.send.test(body);
-          this.log(`audit: tested ${typeof body.name === 'string' ? `the send target ${body.name}` : 'an unsaved send target'} (${result.ok ? 'it works' : result.error?.code}), asked by ${by()}`);
+          this.log(`audit: tested ${typeof body.name === 'string' ? `the send target ${body.name}` : 'an unsaved send target'} (${result.ok ? `it works${result.site?.mediaHost ? `, its files go to ${result.site.mediaHost}` : ''}` : result.error?.code}), asked by ${by()}`);
+          return sendJson(res, 200, result);
+        }
+        case S.sendCheck: {
+          const result = await this.send.check(body);
+          const failed = result.steps.filter((step) => step.state === 'fail').map((step) => step.id);
+          this.log(`audit: checked the send target ${String(body.name)} (${result.error?.code ?? (failed.length ? `wrong: ${failed.join(', ')}` : 'nothing wrong')}${result.url ? '; a post stays there' : ''}), asked by ${by()}`);
           return sendJson(res, 200, result);
         }
         case S.sendSignIn: {
@@ -5318,8 +5364,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const record = this.store.require(id());
         const allowCopy = bool(body.allow_copy, 'allow_copy');
         const template = bool(body.template, 'template');
+        const expiresIn = readExpiresIn(body.expires_in);
         this.log(`audit: sharing ${record.id} to the web, asked by ${this.askedBy(req, name)}`);
-        const view = await hub.share(record.id, { ...(allowCopy !== undefined ? { allow_copy: allowCopy } : {}), ...(typeof body.title === 'string' ? { title: body.title } : {}), ...(template !== undefined ? { template } : {}) });
+        const view = await hub.share(record.id, { ...(allowCopy !== undefined ? { allow_copy: allowCopy } : {}), ...(typeof body.title === 'string' ? { title: body.title } : {}), ...(template !== undefined ? { template } : {}), ...(expiresIn !== undefined ? { expires_in: expiresIn } : {}) });
         return sendJson(res, 200, view);
       }
       case W.update: {
@@ -5339,12 +5386,14 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         const allowCopy = bool(body.allow_copy, 'allow_copy');
         const title = typeof body.title === 'string' ? body.title : undefined;
         const template = bool(body.template, 'template');
-        const view = await hub.settings(record.id, { ...(auto !== undefined ? { auto } : {}), ...(allowCopy !== undefined ? { allow_copy: allowCopy } : {}), ...(title !== undefined ? { title } : {}), ...(template !== undefined ? { template } : {}) });
+        const expiresIn = readExpiresIn(body.expires_in);
+        const view = await hub.settings(record.id, { ...(auto !== undefined ? { auto } : {}), ...(allowCopy !== undefined ? { allow_copy: allowCopy } : {}), ...(title !== undefined ? { title } : {}), ...(template !== undefined ? { template } : {}), ...(expiresIn !== undefined ? { expires_in: expiresIn } : {}) });
         const said = [
           ...(auto !== undefined ? [`automatic updates ${auto ? 'on' : 'off'}`] : []),
           ...(allowCopy !== undefined ? [`copying ${allowCopy ? 'allowed' : 'not allowed'}`] : []),
           ...(template !== undefined ? [`its template ${template ? 'named' : 'not named'}`] : []),
           ...(title !== undefined ? ['a new title'] : []),
+          ...(expiresIn !== undefined ? [expiresIn === null ? 'its link does not end by itself' : `its link ends ${shareExpiryWords(expiresIn)} from now`] : []),
         ];
         if (said.length) this.log(`audit: ${said.join(', ')} for ${record.id} on the web, asked by ${this.askedBy(req, name)}`);
         return sendJson(res, 200, view);
@@ -5655,11 +5704,11 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           req.resume();
           throw new OpenArtifactsError('not_granted', 'Use the local command line to manage owner access.');
         }
-        const { action, options } = await readJsonBody<{ action: string; options: OwnerOptions }>(req);
+        const { action, options, device } = await readJsonBody<{ action: string; options: OwnerOptions; device?: string }>(req);
         if (action !== 'status' && (!this.hasOwnerToken(req) || this.agentDenied(req, 'owner-access'))) {
           throw new OpenArtifactsError('not_granted', 'Only the person manages owner access.');
         }
-        return sendJson(res, 200, await this.ownerAccess.command(action, options));
+        return sendJson(res, 200, await this.ownerAccess.command(action, options, device));
       }
       case 'local.ticket': {
         if (get || !this.hasOwnerToken(req) || this.isAgentCaller(req) || req.headers.origin !== undefined || this.ownerRequests.has(req)) {
@@ -5817,6 +5866,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       case R.sendSet:
       case R.sendRemove:
       case R.sendTest:
+      case R.sendCheck:
       case R.sendSignIn:
       case R.sendSignOut:
       case R.sendAgent:
@@ -5907,6 +5957,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
         return sendJson(res, 200, answer);
       }
       case R.accessStatus:
+      case R.accessSignOut:
       case R.setAgentAccess:
       case R.configSet: {
         const refusal = this.originRefusal(req, name);
@@ -5919,11 +5970,20 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
           const answer: LibraryAccessStatus = { agentAccess: this.settings.agentAccess ?? 'protected' };
           if (!this.workspaceFoldersOnly) {
             const problem = this.ownerAccess.problem;
-            answer.remote = { origin: this.ownerAccess.origin ?? null, signedIn: this.ownerRequests.has(req), ...(problem ? { problem } : {}) };
+            const devices = this.ownerRequests.has(req) || this.agentDenied(req, 'owner-access') ? undefined : this.ownerAccess.devices;
+            answer.remote = { origin: this.ownerAccess.origin ?? null, signedIn: this.ownerRequests.has(req), ...(problem ? { problem } : {}), ...(devices ? { devices } : {}) };
           }
           return sendJson(res, 200, answer);
         }
         if (get) throw new OpenArtifactsError('invalid_argument', `${name} is a write (POST).`, { status: 405 });
+        if (name === R.accessSignOut) {
+          if (this.ownerRequests.has(req) || this.workspaceFoldersOnly || this.agentDenied(req, 'owner-access')) {
+            req.resume();
+            return sendJson(res, 403, { code: 'not_granted', message: personDecides('Signing a device out of this library is', 'settings', 'do it in Settings → Access & limits on this computer, or run open-artifacts access logout in their own terminal') });
+          }
+          this.ownerAccess.signOut((await readJsonBody<{ device?: unknown }>(req)).device);
+          return sendJson(res, 200, {});
+        }
         const body = await readJsonBody<ConfigSetRequest>(req);
         if (name === R.setAgentAccess && typeof body.value !== 'string') throw new OpenArtifactsError('invalid_argument', 'Choose an agent access level.');
         // The settings view can only change this one value. It has no general config.set bridge.
@@ -7158,7 +7218,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     const one = (message: McpMessage): Promise<McpReply | null> => {
       const caller = callerFromRequest(req, this.harnesses, message?.params?._meta, this.workspaceFoldersOnly);
       if (message?.method === 'initialize') sampling = this.mcpSampling.initialize(message, caller.harness) ?? sampling;
-      return handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (request, from) => this.cardPreview(request, from), origin: this.origin });
+      return handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, whole: wholeFromRequest(req), preview: (request, from) => this.cardPreview(request, from), origin: this.origin });
     };
     if (Array.isArray(body)) {
       const out = (await Promise.all(body.map(one))).filter((reply): reply is McpReply => reply !== null);
@@ -7190,7 +7250,7 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
       if (era.era === 'modern' && era.supported) return this.mcpEventStream(req, res, message);
     }
     const caller = callerFromRequest(req, this.harnesses, message.params?._meta, this.workspaceFoldersOnly);
-    const out = await handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, preview: (request, from) => this.cardPreview(request, from), origin: this.origin, events: this.mcpEvents });
+    const out = await handleMcp(message, { tools: this.tools, resolvedCaller: caller, version: VERSION, ui, whole: wholeFromRequest(req), preview: (request, from) => this.cardPreview(request, from), origin: this.origin, events: this.mcpEvents });
     if (!out) {
       res.writeHead(202).end();
       return;

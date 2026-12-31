@@ -31,6 +31,8 @@ function fakeOmp(cwd: string) {
   let failPrompts = false;
   /** OMP settles a send from idle only when the turn it started ends: this one never ends. */
   let hangPrompts = false;
+  /** The tools the session has on (`getActiveTools`); all that are registered until a test says otherwise. */
+  let active: string[] | null = null;
   const ctx: OmpContext = {
     cwd,
     mode: 'print',
@@ -40,6 +42,7 @@ function fakeOmp(cwd: string) {
   };
   const api = {
     registerTool: (tool: OmpTool) => tools.set(tool.name, tool),
+    getActiveTools: () => active ?? [...tools.keys()],
     registerCommand: (name: string, command: OmpCommand) => commands.set(name, command),
     sendMessage: (message: OmpCustomMessage, options?: unknown) => messages.push({ message, options }),
     sendUserMessage: (text: string, options?: unknown) => {
@@ -56,6 +59,9 @@ function fakeOmp(cwd: string) {
     commands,
     messages,
     prompts,
+    setActive: (value: string[]) => {
+      active = value;
+    },
     setIdle: (value: boolean) => {
       idle = value;
     },
@@ -99,7 +105,8 @@ async function started(options: Parameters<typeof startFakeDaemon>[0] = {}, befo
   const skillsDir = mkdtempSync(join(tmpdir(), 'oa-omp-skills-'));
   cleanup.push(() => rmSync(skillsDir, { recursive: true, force: true }));
   const omp = fakeOmp(cwd);
-  openArtifacts({ home: daemon.home, runtime: null, skillsDir, refusalWindowMs: 50 })(omp.api);
+  // With the tools from the start; on-demand.test.ts has the default.
+  openArtifacts({ home: daemon.home, runtime: null, skillsDir, refusalWindowMs: 50, loading: 'always' })(omp.api);
   cleanup.push(() => omp.emit('session_shutdown', { reason: 'quit' }));
   beforeStart?.(daemon);
   await omp.emit('session_start', { reason: 'startup' });
@@ -125,7 +132,7 @@ describe('omp-open-artifacts', () => {
 
   it('registers the three tools as essential, with the daemon’s schemas, and the command, before any daemon', () => {
     const omp = fakeOmp(tmpdir());
-    openArtifacts({ home: mkdtempSync(join(tmpdir(), 'oa-omp-home-')), runtime: null, skillsDir: mkdtempSync(join(tmpdir(), 'oa-omp-skills-')) })(omp.api);
+    openArtifacts({ home: mkdtempSync(join(tmpdir(), 'oa-omp-home-')), runtime: null, skillsDir: mkdtempSync(join(tmpdir(), 'oa-omp-skills-')), loading: 'always' })(omp.api);
     assert.deepEqual([...omp.tools.keys()], TOOL_DEFINITIONS.map((d) => d.name));
     for (const definition of TOOL_DEFINITIONS) {
       assert.deepEqual(omp.tools.get(definition.name)!.parameters, definition.inputSchema);
@@ -138,7 +145,7 @@ describe('omp-open-artifacts', () => {
     const home = mkdtempSync(join(tmpdir(), 'oa-omp-home-'));
     cleanup.push(() => rmSync(home, { recursive: true, force: true }));
     const omp = fakeOmp(tmpdir());
-    openArtifacts({ home, runtime: null, skillsDir: mkdtempSync(join(tmpdir(), 'oa-omp-skills-')) })(omp.api);
+    openArtifacts({ home, runtime: null, skillsDir: mkdtempSync(join(tmpdir(), 'oa-omp-skills-')), loading: 'always' })(omp.api);
     await omp.emit('session_start', { reason: 'startup' });
     await new Promise((done) => setTimeout(done, 100));
     assert.equal(existsSync(join(home, 'daemon.json')), false);
@@ -288,6 +295,22 @@ describe('omp-open-artifacts', () => {
     assert.deepEqual([returned.session, returned.messages.map((m) => m.text)], [SESSION, ['Just a note']]);
   });
 
+  // A session without the artifact tools was still told to use them (#234).
+  it('says nothing of tools the session does not have', async () => {
+    const { omp } = await started();
+    const ask = async (active: string[]) => {
+      omp.setActive(active);
+      const [answer] = (await omp.emit('before_agent_start', { reason: 'prompt', prompt: 'hi', systemPrompt: ['base', AGENT_PROMPT] })) as Array<{ systemPrompt: string[] } | undefined>;
+      return answer?.systemPrompt;
+    };
+    assert.deepEqual(await ask(['read', 'Artifact', 'ArtifactData', 'ArtifactComments']), ['base', AGENT_PROMPT]);
+    assert.deepEqual(await ask(['read']), ['base']);
+    const partly = (await ask(['read', 'Artifact'])) ?? [];
+    assert.equal(partly.length, 2);
+    assert.match(partly[1]!, /with the Artifact tool\./);
+    assert.doesNotMatch(partly[1]!, /ArtifactData|ArtifactComments/);
+  });
+
   it('adds the always-on prompt to the system prompt OMP builds', async () => {
     const { omp } = await started();
     const [answer] = (await omp.emit('before_agent_start', { reason: 'prompt', prompt: 'hi', systemPrompt: ['base'] })) as Array<{ systemPrompt: string[] } | undefined>;
@@ -326,7 +349,7 @@ describe('omp-open-artifacts', () => {
 
   it('ships the skill a fresh install has before any daemon answers', () => {
     const shipped = readFileSync(new URL('../skills/open-artifacts/SKILL.md', import.meta.url), 'utf8');
-    const rendered = renderedSkillFile(localSkill({ command: 'open-artifacts', agentName: 'OMP', tools: 'native', opens: 'system' }));
+    const rendered = renderedSkillFile(localSkill({ command: 'open-artifacts', form: 'entry', agentName: 'OMP', tools: 'native', opens: 'system' }));
     // The version and etag move with every release; `scripts/build-skill.mjs` rewrites them. The text is the contract.
     const withoutStamp = (text: string) => text.replace(/^generated-by:.*$/m, '').replace(/^etag:.*$/m, '');
     assert.equal(withoutStamp(shipped), withoutStamp(rendered));
@@ -337,7 +360,9 @@ describe('omp-open-artifacts', () => {
     await until(() => existsSync(join(skillsDir, 'open-artifacts', 'SKILL.md')), 'the skill');
     const skill = readFileSync(join(skillsDir, 'open-artifacts', 'SKILL.md'), 'utf8');
     assert.match(skill, /^name: open-artifacts$/m);
-    assert.match(skill, /Send to OMP/);
+    assert.match(skill, /^# Make an artifact/m);
+    // The entry form: the tools say the rest.
+    assert.ok(skill.length < 6_000, `${skill.length} characters`);
     assert.match(skill, /generated-by: open-artifacts/);
   });
 
@@ -369,7 +394,7 @@ describe('omp-open-artifacts', () => {
     await command.handler(' slides a pitch deck ', omp.ctx);
     const sent = omp.prompts.at(-1)!;
     assert.match(sent.text, /^# Make an artifact: `\/open-artifacts <type or template> <what to make>`/);
-    assert.match(sent.text, /\n\nslides a pitch deck$/);
+    assert.match(sent.text, /\n\n\/open-artifacts slides a pitch deck$/);
     assert.doesNotMatch(sent.text, /^\/skill:/);
     assert.equal(sent.options, undefined);
 
@@ -381,7 +406,7 @@ describe('omp-open-artifacts', () => {
     omp.setIdle(true);
     omp.setHangPrompts(true);
     await command.handler('slides another', omp.ctx);
-    assert.match(omp.prompts.at(-1)!.text, /\n\nslides another$/);
+    assert.match(omp.prompts.at(-1)!.text, /\n\n\/open-artifacts slides another$/);
   });
 });
 

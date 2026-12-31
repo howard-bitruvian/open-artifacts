@@ -1,5 +1,8 @@
 # Importing and exporting
 
+Under a host these are `Artifact {action: "call", url, name, args}`: `export` takes `args:
+{format, tab?, paper?, out?}` and `import` takes `args: {file: "<absolute path>", name?}`.
+
 ## Importing a file
 
 `import` turns a file someone gave you into something people can edit and comment on, without you retyping it. Use
@@ -25,6 +28,12 @@ site. People add one with **Media → Embed a video link**, or by pasting its li
 The browser converts SVG to PNG before upload (up to 16 megapixels). If you place an SVG from the CLI
 directly, use the static diagram subset, within 256 KiB and 262,144 characters. Use PNG for complex drawings.
 
+### Placing a picture
+
+Use the ID from `upload` in `![description](blob/<id>)` for pictures, MP4 or WebM. A captioned figure in one op:
+`<figure>` around an image (or an embed chip) and its `<figcaption>…</figcaption>`.
+`![title](<YouTube link>)` plays the video in the page. Formats, sizing, cropping, exports: in this file.
+
 ### Picture size and crop
 
 Use the exact file ID from `upload`. A missing file leaves no picture to display. On the page, use **Media**
@@ -47,7 +56,7 @@ To crop an image with `update`, target the individual media character from the o
 
 | Format | Comes across | Stays behind |
 |---|---|---|
-| Markdown (`.md`, `.txt`) | What Writing's markdown takes (`$…$` formulas too), and what files from elsewhere hold too: front matter (its `title` names a new doc), setext headings, reference links, indented code, bare URLs, entities, simple inline HTML. One tab per `<!-- tab: name -->` line, as `export` writes them. Links to the file's own headings (`#risks`, the second `#risks-1`) go to those headings. UTF-8, UTF-16 or GB18030. | Pictures on the web stay links (nothing is fetched; a note says how many). `import` brings the pictures in the file's own folder; from the page, which gets only the one file, they stay their descriptions. |
+| Markdown (`.md`, `.txt`) | What Writing's markdown takes (`$…$` formulas too), and what files from elsewhere hold too: front matter (its `title` names a new doc, and the rest becomes the new doc's `properties`), setext headings, reference links, indented code, bare URLs, entities, simple inline HTML. One tab per `<!-- tab: name -->` line, as `export` writes them. Links to the file's own headings (`#risks`, the second `#risks-1`) go to those headings. UTF-8, UTF-16 or GB18030. | Pictures on the web stay links (nothing is fetched; a note says how many). `import` brings the pictures in the file's own folder; from the page, which gets only the one file, they stay their descriptions. |
 | Word (`.docx`) | Headings, marks (text colours too, when they are the page's own five), lists and their numbering, tables with merged cells and widths, quotes, code, rules, links (to the file's own headings and bookmarks too), pictures, footnotes (at the end). A one-cell table ruled only down its left side, as some editors write a quotation, comes as a quote. Large first words, bold or centred, half again the body's size and larger than every heading, come as the title. Tracked changes read as accepted. | Page layout, headers and footers, comments, drawn shapes and charts, a table of contents (the headings make their own). |
 | PDF | A tagged PDF, as Word and browsers print them today, comes back by its structure: headings, lists, tables, figures with their descriptions, bold, code, links. Any other is read from its layout: headings by size, lists by their markers, tables by columns that line up. | Underlines, highlights and text colours; drawings that aren't pictures; merged cells. A layout read can misplace things, above all in several columns. |
 
@@ -150,6 +159,12 @@ menu asks for every format. PDF offers A4 and US Letter. The same panel includes
 To print the open tab, choose **More → Print** on the bottom toolbar. In read-only desktop views without
 that toolbar, **Zoom → Print** is available when the owner allows printing.
 
+Markdown saved in the editor takes its pictures along: `<name>.zip`, with `<name>.md` and an `images/` folder of the PNG,
+JPEG and GIF files and, where this computer has Chrome to draw them, the published charts and diagrams; without any it is
+a plain `.md`. A picture of another kind, or a cropped one, leaves its description and is counted in the notice. A Mermaid
+or LaTeX block stays code. **Save a single file** there saves the `.md` alone, with descriptions for pictures. The command
+below writes one `.md` whose pictures keep their `blob/<id>` addresses.
+
 `open-artifacts export <root> [--format markdown|docx|pdf|html|text] [--tab t] [--paper a4|letter] [--out file]`:
 
 - **Markdown** (the default): the doc on stdout, each tab under a `<!-- tab: name -->` line when there are
@@ -164,7 +179,7 @@ that toolbar, **Zoom → Print** is available when the owner allows printing.
   YouTube video shows its picture, fetched from YouTube for the export, over `▶ its title (youtube.com/watch?v=…)`, both
   linked to it; with no network, and in plain text, that line alone. Markdown links the picture to the video.
 - Published charts and diagrams appear in HTML, PDF and Word. Word uses SVG and also supplies a PNG for older
-  readers when a local browser is available. Markdown and plain text retain the title and caption. Drafts and
+  readers when a local browser is available. Plain text and the command's Markdown retain the title and caption. Drafts and
   proposed additions stay out. See `reference/charts.md` to inspect a picture before publishing.
 - Code blocks in Mermaid, LaTeX, CSV and Markdown go into HTML, PDF and Word as the page shows them: a diagram, a
   formula, a table, formatted text. In Word a diagram or formula is a picture. One whose source can't be drawn stays as
@@ -175,8 +190,8 @@ that toolbar, **Zoom → Print** is available when the owner allows printing.
 - **Plain text** (`text`, a `.txt` file): the words only, with no styles or pictures. A list item starts with its
   bullet, number or box, a table row is its cells with a tab between, and a footnote is `[n]` with its note under
   the tab's words.
-- `notes` (`{code, what, count}` each) counts what stayed out, such as unwritten `pending` sections: tell the
-  person.
+- `notes` (`{code, what, count}` each) counts what stayed out, such as unwritten `pending` sections, and the GIFs a PDF
+  shows one frame of (`gif (one frame of it)`): tell the person.
 - A PDF is printed by the Chrome on this computer (or Chromium, Edge, Brave; `OPEN_ARTIFACTS_CHROME` names another
   program). With none it stops with `no_chrome`: export `html` and print that from any browser. Word and
   HTML are written without one, but for diagrams and formulas.
@@ -186,13 +201,16 @@ that toolbar, **Zoom → Print** is available when the owner allows printing.
 - To paste a tab into another site's editor, the person uses the page's **Copy HTML**. It is there only where the doc has
   a public address (a site, a copy shared to the web), never on this computer; anyone with a picture's link can open it.
 
-### To WeChat, Feishu or Google Docs
+### To WeChat, Feishu, Google Docs or a blog
 
 The person sets these places up in **Settings → Send targets**; their keys are never yours to ask for. Under a daemon you
 send the doc there when the person asks, in two calls:
 
 1. `Artifact {action: "call", url, name: "send", args: {}}` answers `targets` (each with its name `to`, `ready`, `allowed`,
-   the `fields` it takes and `last`, what was sent there before), `tabs`, `digest` and `pictures`, the uploads in the text.
+   the `fields` it takes, `filled`, what goes into those you leave out, and `last`, what was sent there before), `tabs`,
+   `digest` and `pictures`, the uploads in the text. `filled` comes from the doc's `properties` (tabs.md, "The doc's patch")
+   and, for a translation, from its line `Original: [title](https://…)` or 原文：…. A field with `format: "url"` takes a web
+   address only.
 2. `args: {to, title?, fields?, tab?, mode?}` sends it. A send where `last` is replaces that one, with whatever the person
    changed in it by hand; `mode: "new"` makes another. Ask which when they may have worked on it there.
 
@@ -225,7 +243,12 @@ Artifact {action: "call", url, name: "send", args: {to: "wechat", title: "…", 
 - Original-content marks, rewards, albums, mass sending and a time to publish are not in WeChat's draft API: the person sets
   them at mp.weixin.qq.com when they publish.
 - Afterwards say that it is in the drafts and not published, give the `url`, and pass on the `notes` (what did not come
-  along). On an `error`, give its `message` and `fix`; do not send again by yourself.
+  along). On an `error`, give its `message` and `fix`; do not send again by yourself. When the person has you send again, files that went up are not uploaded twice.
+
+A blog or website (`provider: "micropub"`) takes, unless its `fields` say otherwise, `digest`, `tags` (separated by commas),
+`cover`, `slug` (the end of the post's address) and `publish`. A new post is a draft unless `publish` is `true`: only when
+the person asked to publish. When `notes` say that the site may have published the draft all the same, tell them to open it
+and look. Uploaded videos go along.
 
 ### An article, for a program
 
@@ -241,6 +264,10 @@ person: HTML with inline styles only, in a folder with its pictures. `out` is th
   block and a formula in a line are such pictures too (a formula has `formula: true`: no cover), and their source where
   they can't be made, counted as above; CSV and Markdown blocks are a table and formatted text. With `made`, a folder,
   no article is written: only the pictures that have to be made, as `<key>.png`, those already there not again.
+- `look`: `styled` (default), or `plain` for a site with a style sheet of its own: the tags alone.
+- `markdown`: `true` adds the same text as Markdown, without any HTML.
+- `videos`: `{types, maxBytes?}` lets uploaded MP4 and WebM videos go along as they are, in `videos/`. Without it, or where
+  one does not fit, its name stands in the text.
 - `title`: the article's title, when it is not the doc's. A first heading that says the title is left out of the text.
 
 Code and tables too wide for a phone scroll sideways in their own box. Dates are in the doc's language, an owner with no
@@ -248,5 +275,6 @@ name (`@You`) is left out of a byline, and `digest` does not open with that line
 heading that only names it.
 
 The folder holds `article.json` (`{v, title, digest, language, html, characters, pictures, notes}`), the same HTML as
-`article.html`, and `pictures/`. In the HTML a picture is `<img src="oa-picture:p1">`: put its address in place of that.
+`article.html`, and `pictures/`; `markdown` and `videos` are in it too when asked for. In the HTML a picture is
+`<img src="oa-picture:p1">` and a video `oa-video:v1`: put its address in place of that.
 `{facts: true}` writes nothing and answers `{facts: {title, digest, tabs, only?, pictures}}` (`only`: the one tab of a doc without others).

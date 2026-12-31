@@ -95,11 +95,12 @@ import { ARM_RESCAN_MS, DbHost, threadRequestText, toHttpError } from './db-host
 import { HISTORY_AGENT, HistoryHost, personOf } from './history-host.ts';
 import { applyStore, isStoreAction, runStoreAction, storeTakes, type StoreTarget } from './store-sync.ts';
 import { isHistoryAction, keptVersion, runHistoryAction, writeVersionCopy, type HistoryTarget } from './history-agent.ts';
-import { findChrome, snapshotPage, snapshotPreview, type SnapshotRequest } from './snapshot.ts';
+import { findChrome, snapshotPage, snapshotPageAndRead, snapshotPreview, type SnapshotRequest } from './snapshot.ts';
 import { readPageFile } from './page-files.ts';
+import { PostedComments } from './posted-comments.ts';
 import { previewData } from './preview-data.ts';
 import { placeAt, previewPlaces } from './preview-pages.ts';
-import { previewSlide } from './preview-slides.ts';
+import { deckSlide, previewSlide } from './preview-slides.ts';
 import { LanSharing, assertRoleMay, withShim, type ShareChange, type ShareViewFull } from './sharing.ts';
 import { indexedUploads, normalizeSystemIndex } from '@openartifactsai/design-system-core';
 import { sendArchive } from './archive.ts';
@@ -238,6 +239,7 @@ export const SERVER_ACTIONS = [
         width: { type: 'integer', description: 'Viewport width in pixels, 320 to 3840 (default 1440).' },
         height: { type: 'integer', description: 'Viewport height in pixels, 240 to 2160 (default 900).' },
         at: { type: 'integer', description: 'A version number, as Artifact {action: "history"} lists them: the page as that version left it.' },
+        slide: { type: ['integer', 'string'], description: "A deck only: one slide alone, by its place in the deck from 1 or its id. Without it a deck's picture is the editor on its first slide." },
       },
       additionalProperties: false,
     },
@@ -305,6 +307,8 @@ function isPdfImport(name: string, bytes: Uint8Array): boolean {
 const STATUS_TEXT: Record<number, string> = { 400: 'Bad Request', 403: 'Forbidden', 404: 'Not Found', 500: 'Internal Server Error' };
 
 const SNAPSHOT_NOTE = 'image is a PNG of the page as headless Chrome draws it now. Look at it with your own image or file tools.';
+/** Added to the note of a `snapshot {slide}`. */
+const SNAPSHOT_SLIDE_NOTE = ' It shows that slide alone, as large as fits the size asked for; position and count say where it is in the deck.';
 /** A local `snapshot {at}`: the copy it takes, unless the picture is done sooner (it is removed then), ms. */
 const SNAPSHOT_COPY_MS = 2 * 60_000;
 /** The note of a local `snapshot {at}`. */
@@ -641,6 +645,18 @@ function noServiceWorker(req: IncomingMessage): void {
   if (req.headers['service-worker'] !== undefined) throw new HttpError(403, 'not_granted', 'A template somebody else wrote does not register a service worker.');
 }
 
+/** A page whose event stream closed (`OpenArtifacts.away`). */
+interface AwayPage {
+  at: number;
+  /** Whose page it is: only they speak for it, and only they have it back. */
+  viewer: string;
+  /** What it said of itself, if anything. */
+  peer?: Peer;
+}
+
+/** How long a page that left is remembered, ms: longer than its last word can take, or a dropped stream to come back. */
+const AWAY_KEPT_MS = 10 * 60_000;
+
 /** One open artifact. */
 class OpenArtifacts {
   motionPreviews?: MotionPreviews;
@@ -650,6 +666,11 @@ class OpenArtifacts {
   /** When each page last connected or told its presence: the owner's latest is the one a walkthrough goes to. */
   readonly usedAt = new Map<string, number>();
   readonly peers = new Map<string, Peer>();
+  /**
+   * Pages whose event stream closed, as they last were. A page can still be heard then: its last word is sent as it
+   * closes, and one whose stream only dropped goes on. It is not among the peers until it connects again.
+   */
+  readonly away = new Map<string, AwayPage>();
   /**
    * Origins of Open Artifacts Shells that framed the page (named by the
    * daemon in `/__open-artifacts/open`). The Shell brokers the page's capability calls
@@ -881,6 +902,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
   const idleCloseMs = Math.max(0, hosting?.idleCloseMs ?? 0);
   /** How comment writes are locked: a lock file another process honours, or within this one (`eventsMode`). */
   const commentLock = eventsMode ? 'process' : 'file';
+  /** Kept over an artifact closed and opened again. */
+  const posted = new PostedComments();
   /** A request's address; before `listen()` (an embedder calling `internal` or `handle`) against a placeholder base. */
   const requestUrl = (req: IncomingMessage): URL => new URL(req.url ?? '/', baseUrl || 'http://localhost/');
 
@@ -1099,6 +1122,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       viewerName: ownerOf(artifact.id).name,
       ...(eventsMode ? { watch: 'events' as const } : {}),
       commentLock,
+      posted,
       localAgent: !hosting,
       emit: (name, payload, except) => emit(artifact, name, payload, except),
       onExternal: (paths) => {
@@ -1223,6 +1247,24 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       log,
     });
 
+  /** A page's stream closed: it is no longer among the peers, and what it still says does not put it back. */
+  const leave = (artifact: OpenArtifacts, id: string, viewer: Pick<Viewer, 'id'>): void => {
+    const now = Date.now();
+    for (const [other, { at }] of artifact.away) if (now - at > AWAY_KEPT_MS) artifact.away.delete(other);
+    const peer = artifact.peers.get(id);
+    artifact.away.set(id, { at: now, viewer: viewer.id, ...(peer ? { peer } : {}) });
+    if (artifact.peers.delete(id)) emit(artifact, 'peers', peerList(artifact));
+  };
+
+  /** A page's stream opened: one that was away is among the peers again, as it last said it was. */
+  const comeBack = (artifact: OpenArtifacts, id: string, viewer: Pick<Viewer, 'id' | 'name'>): void => {
+    const was = artifact.away.get(id);
+    artifact.away.delete(id);
+    if (!was?.peer || was.viewer !== viewer.id) return;
+    artifact.peers.set(id, { ...was.peer, name: viewer.name });
+    emit(artifact, 'peers', peerList(artifact));
+  };
+
   /**
    * Connects a page's event stream: replaces an earlier stream of the same
    * page, starts watching the folder, and sends the agent status and the
@@ -1247,13 +1289,14 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
       closed = true;
       clearTimeout(expiry);
       closeSheet?.();
+      // Not when the page already has a newer stream: it is still here.
       if (artifact.clients.get(id) === client) {
         artifact.clients.delete(id);
         artifact.usedAt.delete(id);
+        leave(artifact, id, client.viewer);
       }
       artifact.doc?.release(id);
       peerViewers.delete(`${artifact.id}\0${id}`);
-      if (artifact.peers.delete(id)) emit(artifact, 'peers', peerList(artifact));
       if (artifact.clients.size === 0) {
         stopWatching(artifact);
         considerIdle(artifact);
@@ -1265,6 +1308,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     // Where the documents stand as the stream starts: a page that heard less (its stream was down, or it read
     // before this stream opened) may have missed changes, and reads them again.
     if (artifact.db?.documents) client.send('db', { changes: {}, resync: true, ...artifact.db.order() });
+    comeBack(artifact, id, client.viewer);
     stopIdle(artifact);
     artifact.usedAt.set(id, Date.now());
     // A hosted snapshot page hears nothing once its token has ended.
@@ -2448,13 +2492,14 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         const body = await readJson<PresenceRequest>(req, 256 * 1024);
         if (typeof body.client !== 'string' || !body.patch || typeof body.patch !== 'object') throw new HttpError(400, 'invalid', 'client and patch are required.');
         // A page speaks for its own connection only, under its viewer's name.
-        const holder = artifact.clients.get(body.client)?.viewer.id ?? peerViewers.get(`${artifact.id}\0${body.client}`);
+        const away = artifact.away.get(body.client);
+        const holder = artifact.clients.get(body.client)?.viewer.id ?? away?.viewer ?? peerViewers.get(`${artifact.id}\0${body.client}`);
         if (holder && holder !== who.id) throw new HttpError(403, 'not_granted', 'That client is someone else.');
         // Anonymous visitors share viewer.id === 'anonymous'; do not let one anonymous connection record or overwrite another's presence.
         if (isAnonymousViewer(who)) return sendJson(res, 200, { ok: true });
-        peerViewers.set(`${artifact.id}\0${body.client}`, who.id);
+        if (!away) peerViewers.set(`${artifact.id}\0${body.client}`, who.id);
         if (artifact.clients.has(body.client)) artifact.usedAt.set(body.client, Date.now());
-        const known = artifact.peers.get(body.client);
+        const known = away ? away.peer : artifact.peers.get(body.client);
         const peer = { ...(known ?? { id: body.client, kind: 'person' as const, state: {} }), name: who.name };
         const state = { ...peer.state };
         for (const [key, value] of Object.entries(body.patch)) {
@@ -2470,8 +2515,13 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
         // Kept and told before anything is waited for: this page's next message can come while its context is being written,
         // and what was read above must not go back over it. A dashboard's peers see its position only.
         if (artifact.type !== 'data' || !known || 'data' in body.patch || known.name !== who.name) {
-          artifact.peers.set(body.client, { ...peer, state: artifact.type === 'data' ? dataPeerState(who.id, canEdit(who.role), peer.state, body.patch) : state });
-          emit(artifact, 'peers', peerList(artifact));
+          const said: Peer = { ...peer, state: artifact.type === 'data' ? dataPeerState(who.id, canEdit(who.role), peer.state, body.patch) : state };
+          // A page whose stream has closed is not here: what it says waits for it to connect again.
+          if (away) away.peer = said;
+          else {
+            artifact.peers.set(body.client, said);
+            emit(artifact, 'peers', peerList(artifact));
+          }
         }
         // The agent's `context` is what the owner has on screen, not a guest.
         if (tellsContext && who.role === 'owner') {
@@ -2776,6 +2826,7 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     const width = size(args.width, 320, 3840, 1440);
     const height = size(args.height, 240, 2160, 900);
     const at = args.at === undefined ? undefined : keptVersion(root, type, args.at);
+    if (args.slide !== undefined && type !== 'slides') throw new HttpError(400, 'invalid_argument', 'snapshot: slide is for a deck; this artifact is not one.');
     const chrome = findChrome();
     if (!chrome) {
       throw new HttpError(400, 'unsupported', 'snapshot needs Chrome, Chromium or Edge on this computer, and none was found.', {
@@ -2787,8 +2838,20 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     // At a version: a copy as it left it, of this snapshot's own, gone once the picture is taken.
     const shown = at === undefined ? artifact : await openFrozen(artifact.id, root, artifact.title, type, at, Date.now() + SNAPSHOT_COPY_MS, false);
     let png: Buffer;
+    let slide: { id: string; position: number; count: number } | undefined;
     try {
-      png = await withSnapshotPage(shown, (target) => snapshotPage(chrome, { ...target, width, height }));
+      if (args.slide !== undefined) {
+        // One slide alone, as the chat preview draws it: the picture is the slide, as large as fits the size asked for.
+        const one = (slide = await deckSlide(shown.store, args.slide));
+        const taken = await withSnapshotPage(shown, (target) => snapshotPageAndRead(chrome, {
+          ...target, url: `${target.url}#slide-~${one.id}`, width, height, settleMs: 50,
+          ready: "document.documentElement.hasAttribute('data-thumb-ready')",
+          area: "document.querySelector('[data-open-artifacts-thumbnail] > div')?.getBoundingClientRect().toJSON()",
+          read: 'document.documentElement.dataset.thumbPlace',
+        }, true));
+        if (taken.read !== JSON.stringify({ slide: one.id })) throw new HttpError(500, 'failed', 'snapshot: the slide did not draw.');
+        png = taken.png;
+      } else png = await withSnapshotPage(shown, (target) => snapshotPage(chrome, { ...target, width, height }));
     } finally {
       // Gone before the answer: the agent never finds the copy left in the temporary folder.
       if (shown !== artifact) await closeFrozen(shown);
@@ -2801,7 +2864,8 @@ export function createTypeServer(options: TypeServerOptions): TypeServer {
     const old = (await readdir(dir)).filter((name) => /^snapshot-.*\.png$/.test(name)).sort();
     for (const name of old.slice(0, Math.max(0, old.length - SNAPSHOTS_KEPT))) await rm(files.resolve(join(dir, name), false), { force: true });
     // Named as the folder is (its real path checked above), so it reads as a file of the artifact the agent knows.
-    return { image: join(root, relative(files.root, image)), width, height, bytes: png.length, ...(at !== undefined ? { version: at } : {}), note: at !== undefined ? snapshotAtNote(at) : SNAPSHOT_NOTE };
+    const note = (at !== undefined ? snapshotAtNote(at) : SNAPSHOT_NOTE) + (slide ? SNAPSHOT_SLIDE_NOTE : '');
+    return { image: join(root, relative(files.root, image)), width, height, bytes: png.length, ...(at !== undefined ? { version: at } : {}), ...(slide ? { slide: slide.id, position: slide.position, count: slide.count } : {}), note };
   };
 
   /** The folder a Sheet's or a doc's call names, the artifact open on it here, and its type. */

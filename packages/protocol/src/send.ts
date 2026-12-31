@@ -1,6 +1,6 @@
 /**
  * Sending an artifact to another service: a doc into the drafts of a WeChat Official Account, a Feishu doc or a Google
- * Doc, or whatever a program of the person's own does with it.
+ * Doc, a post on a blog or website that speaks Micropub, or whatever a program of the person's own does with it.
  *
  * Two halves that know nothing of each other:
  *
@@ -39,15 +39,38 @@ export interface ArticlePictureLimits {
   maxWidth?: number;
 }
 
+/** Which uploaded videos go along with an article as files: they are never converted, so one that does not fit stays behind. */
+export interface ArticleVideoLimits {
+  /** `video/mp4`, `video/webm`. */
+  types: string[];
+  /** The largest file, bytes. */
+  maxBytes?: number;
+}
+
 /** What the `export` action takes besides `tab` when its `format` is `article`; `out` is then a folder. */
 export interface ArticleOptions {
   pictures: ArticlePictureLimits;
   /** `notes`: links leave the text for a numbered list at the end (a service that takes them out); `keep`: they stay. */
   links: 'notes' | 'keep';
+  /**
+   * `styled` (the default): every tag carries its own style, for an editor that takes nothing else. `plain`: the tags
+   * alone, for a site whose own pages say how a text looks.
+   */
+  look?: 'styled' | 'plain';
+  /** Also the text as Markdown, {@link SendArticle.markdown}. */
+  markdown?: boolean;
+  /** Without it no video goes along: a line of text stands for each. */
+  videos?: ArticleVideoLimits;
 }
 
-/** How an article's HTML names a picture until it has an address: `<img src="oa-picture:p1">`. */
+/** How an article's HTML and Markdown name a picture until it has an address: `<img src="oa-picture:p1">`. */
 export const ARTICLE_PICTURE_SCHEME = 'oa-picture:';
+/**
+ * The same for a video. In HTML it is always exactly
+ * `<video src="oa-video:v1" controls preload="metadata"><a href="oa-video:v1">▶ its name</a></video>`, in Markdown
+ * `[▶ its name](oa-video:v1)`, so that whoever sends it can put the name alone where the video is not taken.
+ */
+export const ARTICLE_VIDEO_SCHEME = 'oa-video:';
 
 /** A picture of an article, in its folder. */
 export interface SendArticlePicture {
@@ -66,6 +89,20 @@ export interface SendArticlePicture {
   formula?: boolean;
 }
 
+/** A video of an article, in its folder. */
+export interface SendArticleVideo {
+  /** `v1`, `v2`, …, as the text names it. */
+  name: string;
+  /** A fingerprint of the file. */
+  key: string;
+  /** Its file, relative to the folder: `videos/v1.mp4`. */
+  file: string;
+  mime: string;
+  bytes: number;
+  /** What the text calls it. */
+  title: string;
+}
+
 /** Something that did not go along, or was simplified. */
 export interface SendNote {
   code: 'dropped' | 'kept_as_text' | 'warning';
@@ -81,11 +118,18 @@ export interface SendArticle {
   /** The first words of the text, up to 120 characters. */
   digest: string;
   language: string;
-  /** The body: inline styles only, no `<style>`, `class`, `id` or script; pictures as {@link ARTICLE_PICTURE_SCHEME}. */
+  /**
+   * The body, pictures as {@link ARTICLE_PICTURE_SCHEME}. `styled`: inline styles only, no `<style>`, `class`, `id` or
+   * script. `plain`: no style at all; the only classes and ids are a code block's `language-…` and those of footnotes.
+   */
   html: string;
+  /** With {@link ArticleOptions.markdown}: the same text as Markdown (CommonMark, GFM tables and task lists, `[^1]` footnotes), without any HTML. */
+  markdown?: string;
   /** How many characters a reader sees. */
   characters: number;
   pictures: SendArticlePicture[];
+  /** With {@link ArticleOptions.videos}: the videos that go along. */
+  videos?: SendArticleVideo[];
   notes: SendNote[];
 }
 
@@ -99,6 +143,8 @@ export interface SendDocFacts {
   only?: string;
   /** The uploaded pictures in the text, in order: what a cover can be picked from. */
   pictures: { ref: string; alt: string; w: number; h: number }[];
+  /** What the doc says of itself (tags, a summary, where the original is), by name: {@link sendFieldFrom} fills fields with it. */
+  properties?: Record<string, string>;
 }
 
 // ---- services -------------------------------------------------------------------------------------------------------
@@ -123,6 +169,8 @@ export interface SendSetting {
   choices?: SendChoice[];
   /** Used when it is not given. */
   default?: string;
+  /** It is a web address: `http(s)://…`. */
+  address?: true;
 }
 
 /** What the person fills in for each send. `title` is not one of them: every send has it. */
@@ -138,6 +186,10 @@ export interface SendField {
   choices?: SendChoice[];
   /** A `switch` that is on until someone turns it off. */
   default?: true;
+  /** It counts only where a send makes something new: a form that updates does not show it, and what it says is ignored. */
+  newOnly?: true;
+  /** A `text` that has to be a web address. Anything else is refused before a file goes up. */
+  format?: 'url';
 }
 
 /**
@@ -185,7 +237,7 @@ export const SEND_PROVIDERS: readonly SendProviderInfo[] = Object.freeze([
       { name: 'author', label: 'Author', type: 'text', maxLength: 16 },
       { name: 'digest', label: 'Summary', type: 'textarea', maxLength: 120 },
       { name: 'cover', label: 'Cover', type: 'picture', help: 'The first picture of the text when none is chosen.' },
-      { name: 'sourceUrl', label: 'Original link', type: 'text', maxLength: 1000 },
+      { name: 'sourceUrl', label: 'Original link', type: 'text', maxLength: 1000, format: 'url' },
       { name: 'comments', label: 'Open comments', type: 'switch', default: true },
       { name: 'fansOnly', label: 'Only followers can comment', type: 'switch', help: 'Counts only while comments are open.' },
     ],
@@ -223,6 +275,34 @@ export const SEND_PROVIDERS: readonly SendProviderInfo[] = Object.freeze([
     leaves: 'document',
     consoleUrl: 'https://console.cloud.google.com/apis/credentials',
   },
+  {
+    // A blog or a website that speaks Micropub (https://www.w3.org/TR/micropub/). What one takes besides this is in its
+    // own answer to `q=config` ({@link SendSiteDescription}); these are the values for a site that does not say.
+    id: 'micropub',
+    label: 'Blog or website',
+    format: 'article',
+    article: {
+      // 2 MB is the largest upload of a PHP server nobody has configured.
+      pictures: { types: ['image/png', 'image/jpeg', 'image/gif'], maxBytes: 2_000_000, maxWidth: 2160 },
+      links: 'keep',
+      look: 'plain',
+      markdown: true,
+      videos: { types: ['video/mp4', 'video/webm'] },
+    },
+    settings: [
+      { name: 'endpoint', label: 'Endpoint address', required: true, binds: true, address: true, placeholder: 'https://example.com/micropub', help: 'The address of the site’s Micropub endpoint.' },
+      { name: 'token', label: 'Token', required: true, secret: true },
+    ],
+    fields: [
+      { name: 'digest', label: 'Summary', type: 'textarea', maxLength: 500 },
+      { name: 'tags', label: 'Tags', type: 'text', maxLength: 500, help: 'Separated by commas.' },
+      { name: 'cover', label: 'Cover', type: 'picture' },
+      { name: 'slug', label: 'Address name', type: 'text', maxLength: 200, help: 'The end of the post’s address. The site picks one when empty.' },
+      { name: 'publish', label: 'Publish at once', type: 'switch', newOnly: true, help: 'Off: the site keeps it as a draft.' },
+    ],
+    update: 'replace',
+    leaves: 'document',
+  },
 ] satisfies SendProviderInfo[]);
 
 export const sendProviderOf = (id: string | undefined): SendProviderInfo | undefined => SEND_PROVIDERS.find((provider) => provider.id === id);
@@ -256,6 +336,11 @@ export interface SendTargetConfig {
    * from an agent's session; it goes when the target is changed to another account or program.
    */
   agentMaySend?: boolean;
+  /**
+   * The host a site takes files at, when that is not its endpoint's own: the token goes there too, so the person saw it
+   * in a test first. Written by a test that passes, never by a request; it goes when the target is changed.
+   */
+  mediaHost?: string;
 }
 
 /**
@@ -264,6 +349,12 @@ export interface SendTargetConfig {
  * ({@link SendTargetConfig.agentMaySend}). Otherwise it is `refused`.
  */
 export type SendAgentLeave = 'draft' | 'access' | 'allowed' | 'refused';
+
+/**
+ * Whether a site keeps a post that is sent as a draft from being read. `unknown`: it does not say, so it may publish the
+ * post at once (most do that when they do not know drafts); a form warns before the first send.
+ */
+export type SendDrafts = 'yes' | 'no' | 'unknown';
 
 /** `send.json`. */
 export interface SendConfig {
@@ -291,6 +382,8 @@ export interface SendTargetView {
   fields: SendField[];
   update: 'replace' | 'none';
   leaves: 'draft' | 'document';
+  /** For a blog or website: whether it keeps drafts. */
+  drafts?: SendDrafts;
   /** For a service the person signs in to. */
   signIn?: {
     state: 'out' | 'in' | 'expired';
@@ -359,6 +452,49 @@ export type SendCommandLine =
   | { result: { id?: string; url?: string; state: SendResult['state']; notes?: SendNote[] } }
   | { error: { code: string; message: string; fix?: string } };
 
+// ---- a blog or website ----------------------------------------------------------------------------------------------
+
+/** Where a site's answer to `q=config` holds its {@link SendSiteDescription}. */
+export const SEND_SITE_KEY = 'open-artifacts';
+
+/** The Micropub properties a site may say it honours ({@link SendSiteDescription.properties}): what the form then shows. */
+export const SEND_SITE_PROPERTIES = Object.freeze(['summary', 'category', 'featured', 'mp-slug', 'post-status'] as const);
+
+/** What a site says of itself; all of it optional but `v`. A version this one does not know is not read at all. */
+export interface SendSiteDescription {
+  v: 1;
+  label?: string;
+  /** Which of the two texts it uses. `html`: no Markdown is sent. `markdown`: both, and what Markdown cannot say is told. */
+  body?: 'html' | 'markdown';
+  pictures?: ArticlePictureLimits;
+  /** `false`: it takes none. */
+  videos?: ArticleVideoLimits | false;
+  titleMax?: number;
+  /** Of {@link SEND_SITE_PROPERTIES}, the ones it honours. Given without `post-status`, it keeps no drafts. */
+  properties?: string[];
+  update?: 'replace' | 'none';
+  /** It honours `Idempotency-Key`: a post whose answer was lost may be sent again with the same key. */
+  idempotency?: boolean;
+  /** Its own fields; each goes into `properties` by its name. */
+  fields?: SendField[];
+}
+
+/** What a test of a blog or website found, for the person. */
+export interface SendSiteFacts {
+  label?: string;
+  drafts: SendDrafts;
+  /** The host the files go to; absent when the site takes none. */
+  mediaHost?: string;
+}
+
+/** One thing `send.check` tried at a site. `unsupported`: the site may leave it out. */
+export interface SendCheckStep {
+  id: 'config' | 'token' | 'picture' | 'video' | 'create' | 'draft' | 'source' | 'update' | 'address' | 'missing';
+  state: 'pass' | 'unsupported' | 'fail';
+  /** What was seen, in a sentence. */
+  detail: string;
+}
+
 // ---- a send ---------------------------------------------------------------------------------------------------------
 
 /** The action the agent calls (`Artifact {action: "call", url, name: "send"}`), answered by the daemon. */
@@ -399,6 +535,8 @@ export interface SendError {
     field?: string;
     limit?: number;
     actual?: number;
+    /** `invalid_request`: what the field has to be ({@link SendField.format}). */
+    expected?: 'url';
     /** What the service itself answered. */
     upstream?: { code?: string | number; message?: string };
   };
@@ -430,6 +568,8 @@ export interface SendRun {
   endedAt?: string;
   result?: SendResult;
   error?: SendError;
+  /** Of one that did not end well: how many files it left at the service that the next send uses again. */
+  kept?: number;
 }
 
 /** What a send left there, kept for the next one (outside the artifact's folder). */
@@ -472,6 +612,8 @@ export const SEND_LIBRARY_ROUTES = Object.freeze({
   sendRemove: 'send.remove',
   /** `POST` {@link SendTestRequest} → {@link SendTestResult}. */
   sendTest: 'send.test',
+  /** `POST` {@link SendCheckRequest} → {@link SendCheckResult}: tries a blog's or website's endpoint. It leaves a post there. */
+  sendCheck: 'send.check',
   /** `POST` {@link SendTargetRequest} → {@link SendSignInResponse}: the address to open in a browser. */
   sendSignIn: 'send.signin',
   /** `POST` {@link SendTargetRequest} → {@link SendListResponse}. */
@@ -533,6 +675,23 @@ export interface SendTestResult {
   ok: boolean;
   /** What a program says of itself. */
   description?: SendCommandDescription;
+  /** What a blog or website says of itself. */
+  site?: SendSiteFacts;
+  error?: SendError;
+}
+
+export interface SendCheckRequest {
+  name: string;
+  /** Go on where the site does not say that it keeps drafts: the post of the check may then be read by anyone. */
+  publish?: boolean;
+}
+
+export interface SendCheckResult {
+  /** Nothing failed. */
+  ok: boolean;
+  steps: SendCheckStep[];
+  /** The post it left there. */
+  url?: string;
   error?: SendError;
 }
 
@@ -603,29 +762,70 @@ export function sendTargetProblem(value: unknown): string | null {
   return null;
 }
 
+/** Whether a text is a whole web address, `http://…` or `https://…`: what a person pastes, not what a browser would make of it. */
+export const isSendAddress = (text: string): boolean => /^https?:\/\/[^\s/?#]/i.test(text) && URL.canParse(text);
+
+const tooLong = (field: string, label: string, limit: number, actual: number): SendError => ({
+  code: 'too_large',
+  message: `${label} is ${actual} characters; at most ${limit} fit.`,
+  data: { field, limit, actual },
+});
+
+/** What is wrong with one field's value, or null. */
+export function sendFieldProblem(field: SendField, value: unknown): SendError | null {
+  const data = { field: field.name };
+  if (value === undefined || value === '') return field.required ? { code: 'missing_field', message: `${field.label} is needed.`, data } : null;
+  if (field.type === 'switch' ? typeof value !== 'boolean' : typeof value !== 'string') return { code: 'invalid_request', message: `${field.label}: ${field.type === 'switch' ? 'true or false' : 'a text'}.`, data };
+  if (typeof value !== 'string') return null;
+  if (field.maxLength && sendLength(value) > field.maxLength) return tooLong(field.name, field.label, field.maxLength, sendLength(value));
+  if (field.type === 'choice' && !field.choices?.some((choice) => choice.id === value)) return { code: 'invalid_request', message: `${field.label}: ${(field.choices ?? []).map((choice) => choice.id).join(', ')}.`, data };
+  if (field.format === 'url' && value.trim() && !isSendAddress(value.trim())) {
+    return { code: 'invalid_request', message: `${field.label} is not a web address.`, fix: `Give it as https://…${field.required ? '' : ', or leave it empty'}.`, data: { ...data, expected: 'url' } };
+  }
+  return null;
+}
+
+const plainName = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/** What docs call a field besides its own name. */
+const ALSO_CALLED: Readonly<Record<string, readonly string[]>> = {
+  digest: ['summary', 'description', 'excerpt'],
+  tags: ['keywords'],
+  sourceurl: ['originalurl'],
+  sourcetitle: ['originaltitle'],
+};
+
+/**
+ * What a doc's own properties fill a field with: the one named as the field is (`source-url` is also `sourceUrl`), or as
+ * its label. Undefined for none, and for one that the field would refuse. Never a switch: what a doc says of itself does
+ * not publish it.
+ */
+export function sendFieldFrom(field: SendField, facts: Pick<SendDocFacts, 'pictures' | 'properties'>): string | undefined {
+  if (field.type === 'switch' || !facts.properties) return undefined;
+  const own = plainName(field.name);
+  const properties = new Map(Object.entries(facts.properties).map(([name, value]) => [plainName(name), value]));
+  const said = [own, ...(Object.hasOwn(ALSO_CALLED, own) ? ALSO_CALLED[own]! : []), plainName(field.label)].map((name) => properties.get(name)?.trim()).find(Boolean);
+  if (!said) return undefined;
+  if (field.type === 'picture') return facts.pictures.some(({ ref }) => ref === said) ? said : undefined;
+  if (field.type === 'choice') return (field.choices?.find(({ id }) => id === said) ?? field.choices?.find(({ id, label }) => [id, label].some((name) => plainName(name) === plainName(said))))?.id;
+  const text = field.type === 'text' ? said.replace(/\s+/g, ' ') : said;
+  return sendFieldProblem(field, text) ? undefined : text;
+}
+
+/** What a send fills in from the doc when they are left out, by field: those that were sent before stay as they were (`last`). */
+export const sendFilled = (fields: readonly SendField[], facts: Pick<SendDocFacts, 'pictures' | 'properties'>, last: Record<string, unknown> = {}): Record<string, string> =>
+  Object.fromEntries(fields.flatMap((field) => { const own = Object.hasOwn(last, field.name) ? undefined : sendFieldFrom(field, facts); return own === undefined ? [] : [[field.name, own]]; }));
+
 /** What is wrong with a send's title and fields for a target, or null. */
 export function sendFieldsProblem(target: { fields: SendField[]; titleMax?: number }, title: string, fields: Record<string, unknown>): SendError | null {
-  const tooLong = (field: string, label: string, limit: number, actual: number): SendError => ({
-    code: 'too_large',
-    message: `${label} is ${actual} characters; at most ${limit} fit.`,
-    data: { field, limit, actual },
-  });
   if (!title.trim()) return { code: 'missing_field', message: 'Give it a title.', data: { field: 'title' } };
   if (target.titleMax && sendLength(title) > target.titleMax) return tooLong('title', 'The title', target.titleMax, sendLength(title));
   for (const name of Object.keys(fields)) {
     if (!target.fields.some((field) => field.name === name)) return { code: 'invalid_request', message: `There is no field ${name} here.`, data: { field: name } };
   }
   for (const field of target.fields) {
-    const value = fields[field.name];
-    const data = { field: field.name };
-    if (value === undefined || value === '') {
-      if (field.required) return { code: 'missing_field', message: `${field.label} is needed.`, data };
-      continue;
-    }
-    if (field.type === 'switch' ? typeof value !== 'boolean' : typeof value !== 'string') return { code: 'invalid_request', message: `${field.label}: ${field.type === 'switch' ? 'true or false' : 'a text'}.`, data };
-    if (typeof value !== 'string') continue;
-    if (field.maxLength && sendLength(value) > field.maxLength) return tooLong(field.name, field.label, field.maxLength, sendLength(value));
-    if (field.type === 'choice' && !field.choices?.some((choice) => choice.id === value)) return { code: 'invalid_request', message: `${field.label}: ${(field.choices ?? []).map((choice) => choice.id).join(', ')}.`, data };
+    const problem = sendFieldProblem(field, fields[field.name]);
+    if (problem) return problem;
   }
   return null;
 }

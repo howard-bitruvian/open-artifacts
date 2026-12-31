@@ -91,12 +91,13 @@ export async function libraryCall<T>(fetcher: typeof fetch, name: string, init?:
 /**
  * The page's routes, over the daemon's Library API (same-origin writes need no token). `app`: the app that frames the
  * page now; the list is the artifacts its hello asks for, and its harness's sessions are the ones the page can open.
- * `stream`: where its events come from (the stream the daemon's pages share, by default; tests pass fakes).
+ * `stream`: where its events come from (the stream the daemon's pages share, by default; tests pass fakes), and what to
+ * do when it is refused.
  */
 export function daemonApi(
   fetcher: typeof fetch = (...args) => fetch(...args),
   app: () => Pick<LibraryHostApp, 'harness' | 'library'> | null = () => null,
-  stream: Pick<LibraryStreamOptions, 'shared' | 'EventSource'> = {},
+  stream: Pick<LibraryStreamOptions, 'shared' | 'EventSource' | 'onRefused'> = {},
 ): PageApi {
   const get = <T>(name: string, query?: Record<string, string>) => libraryCall<T>(fetcher, name, query ? { query } : undefined);
   const post = <T>(name: string, body: unknown) => libraryCall<T>(fetcher, name, { body });
@@ -141,7 +142,7 @@ export function daemonApi(
       return response.ok ? thumbnailStamp(out.thumbnail) : null;
     },
     thumbnailUrl: (id, version, scheme) => routeUrl(LIBRARY_ROUTES.thumbnail, { id, v: version, ...(scheme ? { scheme } : {}) }),
-    // A type's own icon (`type.icon`): a template's tile shows it.
+    // A type's own icon (`type.icon`): New and the line of templates show it.
     typeIconUrl: (id) => routeUrl('type.icon', { id }),
     // The library's folders (`folders*`): a refusal throws a RouteError with the daemon's code.
     folders: {
@@ -318,7 +319,7 @@ function showArtifact(env: LibraryHostEnv, artifact: { id: string; title: string
 }
 
 /**
- * The page's {@link PageHost}. A type tile makes an artifact of that type here, as the home page's New does: one its
+ * The page's {@link PageHost}. Picking a type in New makes an artifact of that type here: one its
  * editor starts blank opens ready to edit, any other opens empty, where its page says how to hand it to an agent.
  */
 export function libraryHost(env: LibraryHostEnv): PageHost {

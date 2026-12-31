@@ -98,6 +98,7 @@ export const PROTOCOL_MAX = 1;
  *   install by itself, and takes `install.requests` and `install.answer`.
  * - `embed.language`: the pages an app shows speak the language it says: `lang` on their address, and `language` in
  *   `host_hello`.
+ * - `embed.shown`: a page an app put away and keeps loaded (`shown: false` in `host_hello`) plays nothing meanwhile.
  */
 export type HarnessFeature =
   | 'hello.profile'
@@ -131,6 +132,7 @@ export type HarnessFeature =
   | 'media.create'
   | 'install.request'
   | 'embed.language'
+  | 'embed.shown'
   | 'view.resume';
 
 /**
@@ -138,7 +140,7 @@ export type HarnessFeature =
  * the kit's fake daemon (`@openartifactsai/harness-kit/testing`) answers the same list. A name goes in when the code
  * that answers it lands, never before, so an adapter can trust every name it reads.
  */
-export const HARNESS_FEATURES: readonly HarnessFeature[] = Object.freeze(['hello.profile', 'embed.origins', 'shell.command', 'shell.event', 'view.context', 'wake.from', 'wake.drafted', 'wake.session', 'skill.get', 'commands.list', 'session.may', 'tools.actions', 'quickstart.steps', 'types.remote', 'hello.runtime', 'runtime.update', 'types.source', 'view.open', 'inbox.return', 'wake.request.parts', 'sample.create', 'mcp.proxy', 'wake.held', 'session.orca', 'session.start', 'session.models', 'wake.comment.marks', 'wake.request.attachments', 'media.create', 'install.request', 'embed.language', 'view.resume'] as const);
+export const HARNESS_FEATURES: readonly HarnessFeature[] = Object.freeze(['hello.profile', 'embed.origins', 'shell.command', 'shell.event', 'view.context', 'wake.from', 'wake.drafted', 'wake.session', 'skill.get', 'commands.list', 'session.may', 'tools.actions', 'quickstart.steps', 'types.remote', 'hello.runtime', 'runtime.update', 'types.source', 'view.open', 'inbox.return', 'wake.request.parts', 'sample.create', 'mcp.proxy', 'wake.held', 'session.orca', 'session.start', 'session.models', 'wake.comment.marks', 'wake.request.attachments', 'media.create', 'install.request', 'embed.language', 'embed.shown', 'view.resume'] as const);
 
 /** How a harness shows pages in its own UI: in a frame of its page, or in a top-level view (a webview). */
 export interface AdapterOpenCaps {
@@ -765,7 +767,11 @@ export interface AdapterToDaemon {
    * it now (feature `session.orca`): sent whatever the switches say, never to an agent that is not idle.
    */
   'session.wake': { params: SessionParams; result: SessionWakeResult };
-  'tools.list': { params: Record<string, never>; result: { tools: ToolDefinition[] } };
+  /**
+   * `short`: with the short texts (`short-tools.ts`), for an adapter that loads on demand; the lean tools
+   * (`lean-tools.ts`) where the harness's profile says `leanTools`. An older daemon answers whole ones.
+   */
+  'tools.list': { params: { short?: boolean }; result: { tools: ToolDefinition[] } };
   'tools.call': { params: { name: ToolName | (string & {}); arguments: Record<string, unknown> } & CallerParams; result: ToolCallResult };
   /** The agent wrote these files (absolute paths) with its own tools. */
   'agent.wrote': { params: { paths: string[] } & CallerParams & SessionParams; result: { ok: true; artifacts?: string[] } };
@@ -1284,6 +1290,12 @@ export interface HarnessProfile {
    * the agent reads them first and says they win over the instructions that follow. They change no permission.
    */
   rules?: string;
+  /**
+   * The app sends its model every tool whole in each request and does not look tools up, so its sessions get the lean
+   * tools (`lean-tools.ts`): the everyday arguments declared, the others in `args`. Only for an app known to pass on
+   * arguments a schema does not declare. `OPEN_ARTIFACTS_LOADING=always` still gives the whole ones.
+   */
+  leanTools?: boolean;
   /** The harness's command names, e.g. `["artifact"]`. */
   commands?: string[];
   /** The names the harness gave the tools. */

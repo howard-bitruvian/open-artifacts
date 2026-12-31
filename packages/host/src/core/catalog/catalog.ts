@@ -88,7 +88,7 @@ import {
   type FolderRow,
   type ListedFolder,
 } from './folders.ts';
-import { migrate } from './schema.ts';
+import { migrate, UNCOUNTED } from './schema.ts';
 import { artifactSharing, folderSharing, type SharingPolicy } from './sharing.ts';
 
 export * from './folders.ts';
@@ -287,6 +287,8 @@ interface ArtifactDbRow {
   title_pending: string | null;
   title_until: string | null;
   change_seq: number;
+  thumbnail: string | null;
+  thumbnail_change: number | null;
   owner_user: string;
   workspace_id: string | null;
   general_access: string;
@@ -421,6 +423,8 @@ const toArtifact = (r: ArtifactDbRow): ArtifactRow => ({
   ...(r.title_pending && r.title_until ? { titlePending: { title: r.title_pending, until: r.title_until } } : {}),
   // Absent only on a catalog older than change numbers.
   ...(r.change_seq === undefined ? {} : { change: Number(r.change_seq) }),
+  ...(r.thumbnail ? { thumbnail: r.thumbnail } : {}),
+  ...(r.thumbnail_change === null || r.thumbnail_change === undefined ? {} : { thumbnailChange: Number(r.thumbnail_change) }),
   ownerUser: r.owner_user,
   workspaceId: r.workspace_id,
   generalAccess: (['restricted', 'link', 'public'].includes(r.general_access) ? r.general_access : 'restricted') as GeneralAccess,
@@ -656,6 +660,28 @@ interface ChainPart {
   params?: SqlValue[];
 }
 
+/** Whether there are edits for {@link numberMissedEdits}, as a column of any query. */
+export const MISSED_EDITS = `EXISTS (SELECT 1 FROM artifacts WHERE ${UNCOUNTED})`;
+
+/**
+ * Gives a new change number to each artifact that a version of the site from before change numbers edited, made or
+ * trashed ({@link UNCOUNTED}), in the order that happened: the site was rolled back to it and is at this version again.
+ * Without one, the library keeps the picture such a page had, and a computer with a copy is told of nothing. Run at every
+ * start. What such a version took out of the trash or handed to someone else left no trace and is not found.
+ */
+export async function numberMissedEdits(driver: SqlDriver): Promise<void> {
+  if (!Number((await driver.get<{ missed: number }>(`SELECT ${MISSED_EDITS} AS missed`))?.missed)) return;
+  await driver.batch([
+    { sql: `UPDATE site SET value = CAST(CAST(value AS INTEGER) + (SELECT COUNT(*) FROM artifacts WHERE ${UNCOUNTED}) AS TEXT) WHERE key = '${CHANGE_SEQ_KEY}'` },
+    {
+      sql: `UPDATE artifacts SET change_seq = ${CHANGE_TAKEN} - numbered.above, changed_at = numbered.done_at
+            FROM (SELECT id AS artifact, done_at, COUNT(*) OVER () - ROW_NUMBER() OVER (ORDER BY done_at, id) AS above
+                  FROM (SELECT id, CASE WHEN trashed_at > updated_at THEN trashed_at ELSE updated_at END AS done_at FROM artifacts WHERE ${UNCOUNTED}) AS missed) AS numbered
+            WHERE numbered.artifact = artifacts.id`,
+    },
+  ]);
+}
+
 /** `FROM` and `ORDER BY` of a chain query: each folder on `oa_chain` that is there, from the start up. */
 const CHAIN_FOLDERS = 'FROM oa_chain JOIN folders ON folders.id = oa_chain.id ORDER BY oa_chain.n';
 
@@ -675,6 +701,7 @@ export class Catalog {
   /** Migrates the database, then returns a catalog over it. */
   static async open(driver: SqlDriver, options: CatalogOptions): Promise<Catalog> {
     await migrate(driver);
+    await numberMissedEdits(driver);
     return new Catalog(driver, options);
   }
 
@@ -1215,6 +1242,20 @@ export class Catalog {
    */
   async noteChange(id: string, options: { since?: string } = {}): Promise<boolean> {
     return (await this.#change(id, { sql: '', params: [] }, options.since === undefined ? undefined : { sql: 'changed_at < ?', params: [options.since] })) !== undefined;
+  }
+
+  /**
+   * What pages name as their pictures (`thumbnails.ts`): the version of each (null: none), and the change number the page
+   * had when it was looked at. What was found later stands. No change of the artifact: it gets no new number or time.
+   */
+  async savePageThumbnails(found: ReadonlyArray<{ id: string; change: number; version: string | null }>): Promise<void> {
+    if (!found.length) return;
+    await this.driver.batch(
+      found.map(({ id, change, version }) => ({
+        sql: 'UPDATE artifacts SET thumbnail = ?, thumbnail_change = ? WHERE id = ? AND (thumbnail_change IS NULL OR thumbnail_change <= ?)',
+        params: [version, change, id, change],
+      })),
+    );
   }
 
   /**

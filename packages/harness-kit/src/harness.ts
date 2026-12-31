@@ -11,6 +11,8 @@ import {
   LIBRARY_ROUTES,
   LEGACY_URL_SCHEME,
   OpenArtifactsError,
+  leanToolDefinitions,
+  shortToolDefinitions,
   toolDefinitions,
   artifactIdOf,
   artifactUrl,
@@ -376,8 +378,11 @@ export interface Harness {
   detach(session: string | SessionParams): Promise<void>;
   /** Renames a session. */
   rename(session: string | SessionParams, title: string): Promise<void>;
-  /** The tool definitions: the daemon's when connected, else the ones this kit carries. */
-  tools(): Promise<ToolDefinition[]>;
+  /**
+   * The tool definitions: the daemon's when connected, else the ones this kit carries. `short`: with the short texts,
+   * about half as long, for a plugin that loads on demand.
+   */
+  tools(options?: { short?: boolean }): Promise<ToolDefinition[]>;
   /** Calls a tool for a session. */
   call(name: string, args: Record<string, unknown>, caller?: SessionParams): Promise<ToolCallResult>;
   /** The agent wrote these files (absolute paths) with its own tools. */
@@ -1075,15 +1080,17 @@ export async function createHarness(options: HarnessOptions): Promise<Harness> {
     async rename(session, title) {
       await client.rename({ ...sessionParams(session), title });
     },
-    async tools() {
+    async tools(asked = {}) {
       if (client.connected) {
         try {
-          return await client.tools();
+          return await client.tools(asked);
         } catch (error) {
           log(`open-artifacts tools.list: ${(error as Error)?.message ?? error}`);
         }
       }
-      return toolDefinitions(undefined, builtins);
+      const definitions = toolDefinitions(undefined, builtins);
+      if (!asked.short) return definitions;
+      return options.profile?.leanTools ? leanToolDefinitions(definitions, { builtins }) : shortToolDefinitions(definitions, builtins);
     },
     async call(name, args, caller) {
       // What an older daemon could not take back goes along, as the daemon adds what waited in the inbox.

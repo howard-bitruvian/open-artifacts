@@ -17,10 +17,10 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = join(REPO, 'artifact-types');
 
 /**
- * The most characters a type's SKILL.md body (without its front matter) may hold: about 5,500 tokens. Past it, move
+ * The most characters a type's SKILL.md body (without its front matter) may hold: about 4,000 tokens. Past it, move
  * what only some artifacts need into `reference/` instead of raising the number.
  */
-export const SKILL_BUDGET = 22_000;
+export const SKILL_BUDGET = 16_000;
 
 const body = (text) => text.replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n?/, '');
 /** The `reference/<file>` names a text mentions: the type's own reference folder. */
@@ -69,4 +69,17 @@ describe('type skills', () => {
       assert.deepEqual(lost, [], `artifact-types/${type}/reference has files no instruction names (an agent never learns to read them): ${lost.join(', ')}`);
     });
   }
+});
+
+describe('the first batch the motion instructions show', () => {
+  // A `set` of `film/meta`, which creating the film had written, was refused under a host with the whole batch.
+  it('sets no document that creating the film already wrote', async () => {
+    const { scaffoldFilm } = await import('../packages/motion-core/src/scaffold.ts');
+    const text = readFileSync(join(TYPES, 'motion', 'reference', 'rough-cut.md'), 'utf8');
+    const example = /```\n\{action:"batch"[\s\S]*?\n```/.exec(text)?.[0] ?? '';
+    const writes = [...example.matchAll(/\{op:"(\w+)", collection:"(\w+)", doc_id:"([\w.]+)"/g)].map(([, op, collection, id]) => ({ op, path: `${collection}/${id}` }));
+    assert.deepEqual(writes.map((w) => w.path), ['film/meta', 'modules/scenes.json', 'modules/base.css', 'film/script']);
+    const made = Object.keys(scaffoldFilm('A film'));
+    assert.deepEqual(writes.filter((w) => w.op === 'set' && made.includes(w.path)), []);
+  });
 });

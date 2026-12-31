@@ -19,6 +19,13 @@ export interface Migration {
   statements: string[];
 }
 
+/**
+ * An artifact edited or trashed after it was given its last change number: a version of the site that knows no such
+ * numbers did it (one from before migration 22, which a rollback brings back). The index of migration 25 has these alone,
+ * and is used only by a query with the very same words.
+ */
+export const UNCOUNTED = 'updated_at > changed_at OR trashed_at > changed_at';
+
 export const MIGRATIONS: readonly Migration[] = [
   {
     version: 1,
@@ -575,6 +582,20 @@ export const MIGRATIONS: readonly Migration[] = [
     // of the owner (`catalog.requestsOf` with `words`, for them alone). `asked_text` is set only for what the Ask pane
     // lists (`askWordsOf`); such a row is kept longer than the others.
     statements: ['ALTER TABLE request_states ADD COLUMN asked_text TEXT', 'ALTER TABLE request_states ADD COLUMN reply TEXT', 'ALTER TABLE request_states ADD COLUMN replied_at TEXT'],
+  },
+  {
+    version: 24,
+    name: "pages' own pictures",
+    // The picture a page names for its card (`thumbnails.ts`): its version, null for none, and the change number the page
+    // had when it was looked at, null while nobody looked.
+    statements: ['ALTER TABLE artifacts ADD COLUMN thumbnail TEXT', 'ALTER TABLE artifacts ADD COLUMN thumbnail_change INTEGER'],
+  },
+  {
+    version: 25,
+    name: 'edits without a change number',
+    // Finds what a version of the site from before change numbers edited (`numberMissedEdits`) without reading the other
+    // artifacts: every start looks. This version writes both times together, so none of its own rows are ever in it.
+    statements: [`CREATE INDEX artifacts_uncounted ON artifacts (updated_at, id) WHERE ${UNCOUNTED}`],
   },
 ];
 

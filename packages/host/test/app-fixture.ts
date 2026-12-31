@@ -17,8 +17,10 @@ import { HostEvents, type HostEventMap } from '../src/core/events.ts';
 import { sessionCookie, type Router } from '../src/core/http.ts';
 import { contentOriginOf } from '../src/core/page-token.ts';
 import type { ArtifactRow, HostConfig, UserRecord } from '../src/core/types.ts';
+import { PageThumbnails, type PagePicture, type PagePictures } from '../src/core/thumbnails.ts';
 import { openSqlite } from '../src/node/sqlite.ts';
 import { forgetPluginRoles, pluginServices, startSitePlugins, type Plugins } from '../src/core/plugins/index.ts';
+import { heldRequest } from './held-request.ts';
 
 export const SIGNING_KEY = 's'.repeat(40);
 
@@ -77,6 +79,33 @@ export interface FakeOptions {
   plugins?: Array<{ plugin: unknown; config?: Record<string, unknown>; use?: string; enabled?: boolean; timeoutMs?: number; cacheSeconds?: number }>;
   /** `fetch` as the plugins' `ctx.fetch` sees it. */
   pluginFetch?: typeof fetch;
+  /** The pictures the site's pages name, by artifact: with them the site runs pages. */
+  pictures?: FakePictures;
+}
+
+/** What a page's files hold of its pictures (`files`); a page in `broken` cannot be read. `looked` lists each look. */
+export class FakePictures {
+  readonly files = new Map<string, { light: string; dark?: string }>();
+  readonly broken = new Set<string>();
+  readonly looked: string[] = [];
+
+  /** As `pagePictureIn` answers. */
+  picture(id: string, dark = false): PagePicture | null {
+    if (this.broken.has(id)) throw new Error(`No files of ${id}.`);
+    const named = this.files.get(id);
+    if (!named) return null;
+    return { bytes: new TextEncoder().encode((dark && named.dark) || named.light), type: 'image/png', version: named.dark ? `${named.light}-${named.dark}` : named.light };
+  }
+
+  /** As a room is asked for the version alone: a look. */
+  version(id: string): string | null {
+    this.looked.push(id);
+    return this.picture(id)?.version ?? null;
+  }
+
+  source(): PagePictures {
+    return { version: async (id) => this.version(id), read: async (id, dark) => this.picture(id, dark) };
+  }
 }
 
 /** The default import stub (see {@link FakeOptions.importArchive}). */
@@ -97,7 +126,7 @@ export async function makeApp(options: FakeOptions = {}): Promise<TestApp> {
   const config = parseConfig({ OA_SIGNING_KEYS: SIGNING_KEY, ...options.env });
   const catalog = await Catalog.open(driver, { signingKeys: config.signingKeys });
   const events = new HostEvents();
-  const heard = { 'artifact-touched': [], 'artifact-changed': [], 'access-changed': [], 'folders-changed': [], outbox: [], 'agent-changed': [] } as unknown as TestApp['heard'];
+  const heard = { 'artifact-touched': [], 'artifact-changed': [], 'thumbnails-changed': [], 'access-changed': [], 'folders-changed': [], outbox: [], 'agent-changed': [] } as unknown as TestApp['heard'];
   const record = <N extends keyof HostEventMap>(name: N): void => {
     events.on(name, (payload) => {
       heard[name].push(payload);
@@ -162,6 +191,7 @@ export async function makeApp(options: FakeOptions = {}): Promise<TestApp> {
     },
     version: '0.0.0-test',
     linkOnline: (userId) => linked.has(userId),
+    ...(options.pictures ? { thumbnails: new PageThumbnails(options.pictures.source()) } : {}),
   };
   const ctx: AppCtx = { config, catalog, now: () => new Date(), log: (line) => logs.push(line), ...services, ...(plugins ? { plugins } : {}) };
   const handler = createAppHandler(options.router ? { router: options.router } : {});
@@ -190,7 +220,7 @@ export async function makeApp(options: FakeOptions = {}): Promise<TestApp> {
         if (!headers.has('content-type')) headers.set('content-type', 'application/json');
       }
       const url = path.startsWith('http') ? path : `${config.appOrigin}${path}`;
-      return handler(new Request(url, { method, headers, ...(body === undefined ? {} : { body }), ...(request.signal ? { signal: request.signal } : {}) }), ctx);
+      return handler(heldRequest(url, { method, headers, ...(body === undefined ? {} : { body }), ...(request.signal ? { signal: request.signal } : {}) }), ctx);
     },
     async person(name, email = `${name.toLowerCase()}@example.com`, extra = {}) {
       const user = await catalog.createUser({ name, ...(email ? { email, emailVerified: true } : {}), ...(extra.siteRole ? { siteRole: extra.siteRole } : {}) });

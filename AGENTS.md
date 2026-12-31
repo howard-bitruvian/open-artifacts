@@ -15,7 +15,7 @@ plain folders on disk.
 | `packages/` | Core platform (`daemon`, `shell`, `protocol`, `runtime`, `type-server`, `server-sdk`, `live-store`, `host*`, `harness-kit`, `library-page`, `model-gateway`, `media-providers`: the only place vendor media calls live: speech, transcripts, pictures, music, sound effects, video), 8 type pairs (`<type>-core` + `<type>-editor`), shared UI/canvas/export kits, and `wasm-*` bindings. |
 | `crates/` | Rust crates compiled to WebAssembly (`packages/wasm-*/generated/` is committed). |
 | `plugins/` | Per-app agent plugins (`claude-code`, `codex`, `cursor`, `copilot`, `antigravity`, `grok`, `zcode`, `devin`, `workbuddy`, `kimi`, `dsh`, `pi`, `omp`, `opencode`, `hermes`, `chatgpt`, `trae`, `minimax`, a light plugin whose launcher runs the computer's runtime, `doubao`, a light skill uploaded as a ZIP, and `grok-bot`, a skill given to a Bot as a ZIP) and the Orca app plugin (`orca`). |
-| `examples/` | Runnable agent-app integrations (`harness-node`, `harness-electron`, `harness-stdio`, `host-app`) and host plugins. |
+| `examples/` | Runnable agent-app integrations (`harness-node`, `harness-electron`, `harness-stdio`, `host-app`), host plugins, and `blog-endpoint`, a blog that docs can be sent to. |
 | `apps/desktop/` | Open Artifacts Desktop (Electron, strict TypeScript): sidebar, tabs of artifacts, the library page as home, bundled runtime, no agent. Own `package.json`; not a workspace, not in `npm test`. |
 | `docs/` | Bilingual user & agent guides (`*.md` and `*.zh-CN.md`), `docs/types/`, the integrator guide (`docs/integrating*`, `docs/spec/`), and contributor `docs/references/`. |
 | `scripts/` | Build, plugin packaging, WASM, npm staging/publishing, and changelog scripts. |
@@ -39,6 +39,7 @@ npm run test:integration       # Process-isolated stateful/server/subprocess poo
 npm run test:packaging         # No-browser packaged plugin and runtime lifecycle suites (also run in Ubuntu CI)
 npm run check                  # typecheck + unit/integration tests
 npm run e2e                    # Full E2E suite (supports: --only <suite>, --no-browser, --concurrency <n>)
+node scripts/token-budget.mjs  # Size of every text an agent gets, beside its limit (run after changing one)
 npm run test:sea               # Build and test the single executable (official Node 25.5+; not in npm test)
 open-artifacts doctor --harness <name> [--session <id>]   # Check a setup; with --session, an app's conformance run
 node scripts/build-wasm.mjs    # Only needed when modifying Rust crates in crates/
@@ -104,7 +105,7 @@ documentation in the same change—both English (`*.md`) and Simplified Chinese 
 | What a packaged runtime folder holds, or the `open-artifacts runtime` commands (`runtime pack`) | `docs/integrating/runtime.md` & `.zh-CN.md`, `packages/harness-kit/README.md`, `docs/references/build-test-release.md` (Shared page files), `docs/references/architecture.md`. |
 | Agent app plugins or install steps | `plugins/<app>/README.md`, `plugins/README.md`, `README.md` & `README.zh-CN.md`. |
 | The `open-artifacts agents` command (its subcommands, states, drivers, messages, variables) or Desktop's Agent plugins page | `plugins/README.md` (Install and upgrade), the app's `plugins/<app>/README.md`, `docs/agent-guide.md` & `.zh-CN.md`, `docs/settings.md` & `.zh-CN.md`, `README.md` & `README.zh-CN.md`, `docs/references/architecture.md`, `docs/references/build-test-release.md`, `e2e/README.md`. |
-| Where a doc can be sent (a service, its settings, fields or limits, the Send targets section, Send to on the Export page, `open-artifacts send`, Artifact call `send`, the program protocol) | `docs/send.md` & `.zh-CN.md`, `docs/integrating/send-program.md` & `.zh-CN.md`, `docs/settings.md` & `.zh-CN.md`, `docs/agent-guide.md` & `.zh-CN.md`, `plugins/README.md`, `docs/references/architecture.md`, and `e2e/README.md`. |
+| Where a doc can be sent (a service, its settings, fields or limits, the Send targets section, Send to on the Export page, `open-artifacts send`, Artifact call `send`, the program protocol) | `docs/send.md` & `.zh-CN.md`, `docs/integrating/send-program.md` & `.zh-CN.md`, `docs/integrating/blog-endpoint.md` & `.zh-CN.md` with `examples/blog-endpoint`, `docs/settings.md` & `.zh-CN.md`, `docs/agent-guide.md` & `.zh-CN.md`, `plugins/README.md`, `docs/references/architecture.md`, and `e2e/README.md`. |
 | Where new artifacts go, a settings key, `open-artifacts config`, or a shipped profile's `policy.artifacts` | `docs/settings.md` & `.zh-CN.md`, `plugins/README.md` and the app's `plugins/<app>/README.md`, `docs/spec/profile.md` & `.zh-CN.md`, `docs/references/architecture.md`. |
 | Anything counted, sent or shown by the anonymous statistics (fields, names, when, the switch, the notice) | `docs/statistics.md` & `.zh-CN.md` first (it promises exactly what is sent), then `docs/settings.md`, `docs/templates.md`, `docs/agent-guide.md`, `docs/integrating/runtime.md` & their `.zh-CN.md`, `docs/references/architecture.md`. |
 | Self-hosting, remotes, or host plugins | `docs/hosting*.md`, `docs/connecting-agents*.md`, `docs/plugins*.md` (both EN & zh-CN), `packages/host/README.md`. |
@@ -159,8 +160,9 @@ is sent. Until then the published policy says that nothing is.
    warning; the publish workflow fetches full history, so it checks it), commit, and push the commit to `main`.
 5. Immediately tag that same commit twice, `vx.y.z` and `desktop-vx.y.z`, and run
    `git push --atomic origin vx.y.z desktop-vx.y.z` while main CI runs. The tag workflows build in parallel.
-   `scripts/release-checks.mjs` blocks each publisher until both main push checks and both candidates are ready
-   for that SHA. Retry failed CI runs on their original push, then rerun both failed tag runs together.
+   npm requires its own tag, verified candidate and both main push checks. It can ship without a Desktop tag.
+   For npm first, push the npm tag immediately and push the Desktop tag at the same SHA after npm succeeds.
+   Desktop also requires the npm candidate. Retry only failed jobs on their original runs.
    If a source fix is needed, use a fresh version and tags. Confirm both releases before calling the release done.
    `gh run list --workflow publish-npm.yml -L 1` and `gh run list --workflow desktop-release.yml -L 1` show `success` for
    the two tags, and `gh release view desktop-vx.y.z` lists the DMG and the `-win32-x64-setup.exe`. When Desktop release

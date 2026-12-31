@@ -63,7 +63,7 @@ export function zoomLabel(zoom: Zoom, fit: number): string {
 
 export const useZoomFactor = (): number => useZoom(state => zoomFactor(state.zoom, state.fit));
 
-/** The cards, foot bar and marks float outside the scrolling text. Leave touch zoom to the device. */
+/** The cards, comments, foot bar and marks float outside the scrolling text. Leave touch zoom to the device. */
 export function watchPagePinches(area: HTMLElement, scroll: HTMLElement): () => void {
   return watchTrackpadZoom(area, area,
     event => Math.exp(-event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? scroll.clientHeight : 1) / 100),
@@ -81,7 +81,7 @@ export function watchPagePinches(area: HTMLElement, scroll: HTMLElement): () => 
       setZoom(Math.round(after * 10000) / 100);
     },
     target => !useZoom.getState().keysLeft && !matchMedia('(pointer: coarse)').matches &&
-      target instanceof Element && !!target.closest('[data-doc-scroll], [data-doc-page-card], [data-doc-foot], [data-doc-marks], [data-selbar]'),
+      target instanceof Element && !!target.closest('[data-doc-scroll], [data-doc-page-card], [data-doc-foot], [data-doc-marks], [data-selbar], [data-margin]'),
   );
 }
 

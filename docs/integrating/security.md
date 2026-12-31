@@ -15,7 +15,7 @@ person; it defends against **web pages** and **other people's words**.
 | --- | --- |
 | an app calling the daemon | the owner token (`token`) or lower-privilege `agentToken` in `<home>/daemon.json` (mode `600`) and a loopback connection. Agent CLI calls and the MCP bridge (including its wake-event watcher) use `agentToken`, which is always treated as an agent caller even without `X-Open-Artifacts-Agent`: owner-only actions (`artifacts.ask`, `local.ticket`, `local.code`, `owner.access` mutations, `artifacts.assign`, `agentAccess`, `keyStorage`) are never delegable, while delegable admin actions (`config.set` for other keys, `runtime.update`, `types.install`) are refused by default (`protected`) and governed by [agent permissions](../settings.md#agent-permissions); `agentToken` retains normal agent library operations (`artifacts.create`, `artifacts.delete`, `folders.create`, reading/writing artifacts within the daemon's workspace confinement). Because both tokens live in `<home>/daemon.json` under the same OS user, this split closes the agent CLI, MCP bridge, and header-spoofing paths but does not isolate a shell-capable agent running as the same OS user from reading `daemon.json` directly (OS-level user or container isolation is required for that). Host adapters on `/__harness` authenticate as the host and scope tool calls per attached session. `doctor` checks whether anyone else can read the token file |
 | a local browser calling the daemon | a per-boot `HttpOnly; SameSite=Strict` session cookie (`oa-local`) minted via a single-use browser-open ticket (`/__open-artifacts/auth?ticket=...`) or a one-time CLI sign-in code (`open-artifacts daemon code`), plus same-origin `Origin` and `Sec-Fetch-Site` checks on writes and code unlock. Unauthenticated loopback requests cannot read daemon pages/API or forge writes with a spoofed `Origin` |
-| a browser on another device | optional [owner access](../settings.md#open-your-library-over-https) with HTTPS, a single-use code and a browser session. This listener serves only the browser interface |
+| a browser on another device | optional [owner access](../settings.md#open-your-library-over-https) with HTTPS, a single-use code and a browser session, which the person can keep on a device until 30 days without use and end from this computer. This listener serves only the browser interface |
 | an artifact's page reading another's | a separate origin for each static artifact (`<id>--<key>.frame.localhost` locally, a distinct port over HTTPS) and type server (`<label>--<key>.type.localhost`), each keyed with a per-boot 64-bit HMAC capability label minted by the daemon only for authenticated opens. Unauthenticated loopback requests to bare or wrong-key `*.frame.localhost` / `*.type.localhost` hosts are refused (`401`) without ever sharing `127.0.0.1`'s `oa-local` cookie with untrusted artifact origins; cross-origin web `Origin` headers are refused (`403`) and static `/_root/` files send `Cross-Origin-Resource-Policy: same-origin` and refuse `Sec-Fetch-Site: cross-site` |
 | a page in your app speaking for it | declared origins, view tickets ([embedding](embedding.md)); a ticket your app asks for itself (`view.open`) is issued only for this daemon's own artifacts, and a view is taken back (`view.resume`) only by the harness it was issued to, with the ticket |
 | a collaborator's comment acting as the owner | `source.from` ([wake](wake.md#who-sent-it-sourcefrom)) |
@@ -24,6 +24,26 @@ person; it defends against **web pages** and **other people's words**.
 | the person's model, media and send keys lying in a file | [this computer's key store](../settings.md#where-your-keys-are-kept), and a daily limit for each source. Not a boundary against code that runs as the person: it can ask the key store too |
 | an agent changing what the person should decide | [agent permissions](../settings.md#agent-permissions), person-only controls and session permissions |
 | a page artifact on a site reaching more than its files | its page runs on a page host of the viewer's own (`<id>--<opaque>`), which serves that page's files only; every write and capability call goes through the inner shell's API, which takes a page token and refuses the page host ([below](#page-artifacts-on-a-site)) |
+
+### Page artifacts on the local network
+
+A page shared on the network runs apart from the shell around it, at a port of its own on the same address. Browsers
+keep two ports apart, except for cookies, so frame-host checks more than the cookie:
+
+- A guest is known by an `HttpOnly`, `SameSite=Lax` cookie. A write, the event stream and every capability call must
+  also come from the inner shell's own origin, port included. A page cannot make them itself, nor can another artifact
+  served at another port.
+- The guest's level is read for each request. Removing a guest or turning off their link closes the views they have
+  open; stopping closes both ports, so an open view reads and changes nothing more. The daemon's own API stays on this
+  computer.
+- Models, connectors, media sources, embeds and the agent's session are the owner's: refused to every guest.
+- A page runs with the owner's permissions when the owner opens it. Before a guest's change to its files is written,
+  frame-host has the daemon take back what the owner had allowed that page. If the daemon does not answer, nothing is
+  written. The record keeps that a guest changed it: a permission for the whole type or for everything no longer covers
+  it, and what an agent reads from it carries `third_party_notice`. Words a guest puts in the page's database, uploads
+  or comments take nothing back: a page has to show them as text, never as HTML.
+- The address is plain http, so anyone who can watch the network can read what is sent. Share on a network you trust, or
+  use a [site](../hosting.md) with https.
 
 ### Page artifacts on a site
 
@@ -99,6 +119,9 @@ no.
   and in files of mode `0600` in a home of your app's own, unless its `settings.json` says otherwise (`keyStorage`:
   `system` or `file`). No route, page, log line or error carries one. Each source with a key stops after its calls of
   the day (500 for models). See [Where your keys are kept](../settings.md#where-your-keys-are-kept).
+- A key goes only to the service it is for. A blog's token goes to the endpoint the person gave, and to the host that
+  endpoint names for files, which the person saw in a test. A redirect is never followed
+  ([what a site is sent](blog-endpoint.md#what-open-artifacts-sends)).
 - **No server ever keeps a person's keys**: no site has a route that takes, stores or answers one
   ([the project's rule](../../AGENTS.md#security-rules-that-stay)). If your app adds a service of its own, keep them out
   of it as well.

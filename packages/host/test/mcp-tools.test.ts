@@ -39,6 +39,25 @@ describe('MCP tools', () => {
   });
   after(() => host.close());
 
+  it('help says what an action takes, and has the topics that apply on a site', async () => {
+    const help = async (args: Record<string, unknown>, tool = 'Artifact'): Promise<string> => String((await host.tool(adaToken, tool, { action: 'help', ...args })).help);
+    assert.match(await help({ name: 'move' }), /library_folder/);
+    assert.match(await help({ name: 'reply' }, 'ArtifactComments'), /thread_id/);
+    assert.match(await help({ name: 'comments' }), /thread_id/);
+    assert.match(await help({ name: 'sharing' }), /^On this site/);
+    // Nothing here has this computer's plugins: the name is unknown, and the ones there are are listed.
+    for (const args of [{}, { name: 'plugins' }]) {
+      const listed = await help(args);
+      for (const topic of ['comments', 'changing', 'sharing', 'embedding']) assert.ok(listed.includes(`\`${topic}\` (`), topic);
+      assert.doesNotMatch(listed, /`(?:sites|plugins|ownership)` \(/);
+    }
+    // The site keeps no record of what it sent, so the instructions come again.
+    const again = await host.tool(adaToken, 'Artifact', { action: 'publish', type_url: 'open-artifacts://type/whiteboard', title: 'Again', have_instructions: true });
+    assert.match(String(again.instructions), /Write index\.html/);
+    const chosen = await host.tool(adaToken, 'Artifact', { action: 'quickstart', type: 'whiteboard' });
+    assert.equal('description' in (chosen.recommended as object), false);
+  });
+
   it('creates an artifact, writes files, reads them back, and reports the person\'s edits', async () => {
     const created = await host.tool(adaToken, 'Artifact', { action: 'publish', type_url: 'open-artifacts://type/whiteboard', title: 'Plan' });
     assert.match(String(created.url), /^open-artifacts:\/\/artifact\/art_/);
@@ -421,6 +440,28 @@ describe('MCP tools', () => {
     const commentsOnly = (await host.connect(cookie, { scope: 'comments' })).access_token;
     const scoped = await host.tool(commentsOnly, 'Artifact', { action: 'call', url, name: 'snapshot' });
     assert.equal((scoped.error as { code: string }).code, 'not_granted', 'a token without artifacts.read gets no page');
+  });
+
+  it("opens a deck's snapshot address at the slide asked for", async () => {
+    const services = host.services as { types: typeof host.services.types };
+    const types = services.types;
+    services.types = { ...types, get: (id) => (id === 'slides' ? { ...types.get('whiteboard')!, id: 'slides' } : types.get(id)) };
+    try {
+      const deck = await host.artifact(ada, { 'project/deck.json': '{"v":5}' }, { type: 'slides', title: 'Deck' });
+      const snapshot = (args: Record<string, unknown>) => host.tool(adaToken, 'Artifact', { action: 'call', url: `open-artifacts://artifact/${deck.id}`, name: 'snapshot', args });
+      const hash = async (args: Record<string, unknown>) => new URL(String((await snapshot(args)).page_url)).hash;
+      assert.equal(await hash({ slide: 3 }), '#slide-3');
+      assert.equal(await hash({ slide: 'pricing' }), '#slide-~pricing');
+      assert.equal(await hash({}), '');
+      for (const slide of [0, -1, 1.5, '', 'a b', 'x.only', true]) {
+        assert.equal(((await snapshot({ slide })).error as { code: string }).code, 'invalid_argument', JSON.stringify(slide));
+      }
+      const board = await host.artifact(ada);
+      const refused = await host.tool(adaToken, 'Artifact', { action: 'call', url: `open-artifacts://artifact/${board.id}`, name: 'snapshot', args: { slide: 2 } });
+      assert.equal((refused.error as { code: string }).code, 'invalid_argument');
+    } finally {
+      services.types = types;
+    }
   });
 
   // A snapshot could only show the page as it is now: edits made after an approval showed in the pictures (#191).

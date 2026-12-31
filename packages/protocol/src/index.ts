@@ -15,6 +15,7 @@
  * - `ask-attachments.ts`: images the person sends the agent with a message from the Ask pane.
  * - `link.ts`: the Link API between a daemon and a cloud host (`/api/open-artifacts.link.*`).
  * - `share.ts`: the share service (sharing an artifact to the web, read-only, by link) and the daemon's routes for it.
+ * - `share-expiry.ts`: how long a snapshot's link lasts: the lengths of time a person can give it, and its limits.
  * - `work-here.ts`: how a live artifact's page on its site leads back to a local copy on the computer it came from.
  * - `sites.ts`: the sites an artifact can be shared to, what each offers (the discovery document), and an artifact's shares.
  * - `claude-link.ts`: the links an artifact is copied from: a share's copy link, or an artifact's on claude.ai.
@@ -22,10 +23,15 @@
  * - `file-hashes.ts`: when a file's hash kept by its size and modification time may be used again.
  * - `steadily.ts`: reading files that another program may hold for a moment.
  * - `shell.ts`: the Shell's chrome and host `postMessage` protocols.
+ * - `card-input.ts`: the keys, wheel turns and drags a live card leaves to the board that shows it.
  * - `pwa.ts`: Web App Manifest, built-in PWA icon paths, theme colors and the app-origin Service Worker script.
  * - `tools.ts`: the agent tools' schemas.
  * - `offered-text.ts`: the texts an agent gets, without the built-in types that are not offered.
  * - `prompt.ts`: the agent's system prompt.
+ * - `on-demand.ts`: a session that gets the tools and their instructions when it needs them.
+ * - `short-tools.ts`: the tools and the instructions in fewer words, as the agents of apps that connect over MCP get them.
+ * - `lean-tools.ts`: the tools with the everyday arguments alone, for apps that send every tool whole in each request.
+ * - `action-arguments.ts`: which arguments each action takes, what `help` answers, and a call read back into one form.
  * - `quickstart.ts`: how quickstart comes to a type: an exact match, else the catalog the model chooses from.
  * - `skill.ts`: the `/open-artifacts` skill as a template (`SKILL.md` is its default rendering).
  * - `settings.ts`: `settings.json`.
@@ -82,6 +88,7 @@ export * from './replica.ts';
 export * from './store-sync.ts';
 export * from './store-size.ts';
 export * from './share.ts';
+export * from './share-expiry.ts';
 export * from './sites.ts';
 export * from './claude-link.ts';
 export * from './media-types.ts';
@@ -89,11 +96,16 @@ export * from './archive-paths.ts';
 export * from './file-hashes.ts';
 export * from './steadily.ts';
 export * from './shell.ts';
+export * from './card-input.ts';
 export * from './work-here.ts';
 export * from './pwa.ts';
 export * from './tools.ts';
+export * from './short-tools.ts';
+export * from './action-arguments.ts';
+export * from './lean-tools.ts';
 export * from './offered-text.ts';
 export * from './prompt.ts';
+export * from './on-demand.ts';
 export * from './quickstart.ts';
 export * from './skill.ts';
 export * from './settings.ts';

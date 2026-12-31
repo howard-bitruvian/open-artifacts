@@ -275,7 +275,7 @@ open-artifacts config set agentAccess protected
 | --- | --- |
 | **分享** | 作品分享到的站点（本网络、官方站点、你添加的站点）：添加站点、登录、默认站点、自动分享、关闭站点、移除站点（见[站点](sharing.zh-CN.md#站点)）。在 Open Artifacts Desktop 里，站点的 **…** 菜单还有**打开站点**：提供实时分享的站点在 Desktop 标签页里打开，其他站点在浏览器里打开它的页面（见[在 Desktop 里管理站点](sharing.zh-CN.md#在-desktop-里管理站点)）。 |
 | **模型** | 你的模型来源：添加、编辑、测试、设为默认、删除；密钥存在哪里；以及每个 Agent 应用的命令行用哪个模型、多大推理强度（见[下文](#模型允许和连接器)）。在**媒体**一组里设置由谁为作品生成语音、转写、图片、配乐、音效和视频（见[媒体](#媒体声音图片和视频)）。 |
-| **发送目标** | 文档可以发到哪里，比如公众号、飞书、Google Docs 或你自己的程序：添加、编辑、测试、登录、删除（见[下文](#发送目标)）。 |
+| **发送目标** | 文档可以发到哪里，比如公众号、飞书、Google Docs、你的博客或你自己的程序：添加、编辑、测试、登录、删除（见[下文](#发送目标)）。 |
 | **权限与限额** | 本机作品库的 [Agent 权限](#agent-权限)和[远程访问](#通过-https-打开自己的作品库)；**页面调用模型**里的**以后都允许**和它用的来源、你按类型允许过的类型（每一项都能撤销）、每个作品每小时的调用次数、每个来源每天的调用次数和今天用了多少、每次回答最多输出的 token，以及媒体每小时和每天的限额。 |
 | **用量** | 每个作品今天、本月和累计的文本模型调用次数、token 和媒体用量。按**次数**排序时计入文本和媒体调用。**导出 JSON** 和 **导出 CSV** 会分开记录这两类用量。 |
 | **类型** | 模板归属开关（**在元信息中注明 Open Artifacts 模板与开源链接**，对所有模板记住生效）、类型从哪些文件夹找、**安装类型**、**新建类型**、启用或停用类型、更新或卸载安装的类型、信任项目里的类型（见[自己做类型](custom-types.zh-CN.md)）。你连接的网站上的类型在**模板库**里，这一节有去那里的链接。 |
@@ -342,7 +342,7 @@ API key（OpenAI、Anthropic 或 Gemini 兼容的接口、代理，或者你网�
 | --- | --- | --- |
 | `models.json`（`$OPEN_ARTIFACTS_MODELS` 可指定别的路径） | 你的密钥来源（含各自的推理强度）、默认来源、限额，你为每个 Agent 应用的命令行选的模型和推理强度（`harness`），以及你的媒体来源（`media`，见[下文](#媒体声音图片和视频)）。写入时权限是 `0600`。密钥本身存在这台电脑的密钥库里，文件里只有代表它的引用（见[下文](#密钥存在哪里)）；密钥也可以写成 `${ENV_VAR}`，从环境变量里读。没有哪个接口会返回密钥：列表里只显示最后四个字符。 | 首页的**设置 → 模型**；授权对话框里的**添加模型来源…** |
 | `grants.json` | 你允许过什么：一个作品、某个类型的所有作品，或所有作品（**以后都允许**）；用**这个页面不允许**拒绝的页面；每个作品的连接器许可；以及你为页面允许或拒绝过的设备（摄像头、麦克风等）。作品删除后，它的条目一起删掉。 | 页面第一次调用时弹出的对话框；页面的 **AI 模型**和**权限**面板；**设置 → 权限与限额** |
-| `usage/models.jsonl` | 每次模型调用一行：时间、哪个作品、来源、模型、token（精确、估算或未报告）、耗时、结果。媒体调用那一行记的是它的 `kind` 和 `units`，不是 token。从不记提示词和回答，也从不记密钥。你拒绝的调用也会记下，显示为「未允许」，不计入任何合计；同一个作品在同一分钟里同一错误码的拒绝合成一行，带一个次数（面板里显示 ×N）。超过 400 天的记录合成每个作品一条合计；超过 50,000 行时，最早的几天合成每天一条合计。文件不会越来越大，合计也不变。 | 不用改：只是记录（在**设置 → 用量**里查看） |
+| `usage/models.jsonl` | 每次模型调用一行：时间、哪个作品、来源、模型、token（精确、估算或未报告）、网页搜索次数、耗时、结果。媒体调用那一行记的是它的 `kind` 和 `units`，不是 token。从不记提示词和回答，也从不记密钥。你拒绝的调用也会记下，显示为「未允许」，不计入任何合计；同一个作品在同一分钟里同一错误码的拒绝合成一行，带一个次数（面板里显示 ×N）。超过 400 天的记录合成每个作品一条合计；超过 50,000 行时，最早的几天合成每天一条合计。文件不会越来越大，合计也不变。 | 不用改：只是记录（在**设置 → 用量**里查看） |
 | `connectors.json`（`$OPEN_ARTIFACTS_CONNECTORS` 可指定别的路径） | 你的连接器：页面和 Data 看板可以调用的 MCP 服务器。 | 手动编辑（[Data](types/data.zh-CN.md)） |
 | `connector-usage.json` | 每个作品对每个连接器、每个工具的调用：次数、失败次数、最后一次调用。从不记参数和结果。 | 不用改：只是记录 |
 
@@ -373,7 +373,24 @@ API key（OpenAI、Anthropic 或 Gemini 兼容的接口、代理，或者你网�
 - 授权对话框里，来源列表下面也能为选中的来源选**默认模型**（可搜索）和**推理强度**。点“允许”时改动保存到这个来源，用它的
   其他页面也会跟着用；点**不允许**什么都不保存。通过适配器或 MCP 连接回答的应用在这里没有可选的。
 
-允许和撤销：
+### 网页搜索
+
+声明了这项能力的页面，可以让模型一边回答一边搜索网页（`sample` 加 `webSearch: true`）。
+
+- 只有你自己的 API key、并且用的是服务商自己的地址时才能搜索：OpenAI（`https://api.openai.com/v1`）和 Anthropic
+  （`https://api.anthropic.com`）。Gemini 的 key、兼容的接口或代理、Agent 应用都不能搜，模型就凭它已知道的内容回答，
+  不会发出任何搜索。
+- **会多花钱。** 服务商在 token 之外，还按搜索次数从你的 key 扣费。一次调用最多搜 5 次，搜索失败了这里也不会自动重来。
+  `limits.perArtifactPerHour` 和 `limits.perSourcePerDay` 数的是调用次数，不是搜索次数：调用到了上限的页面，搜索次数可能
+  是它的五倍。账单靠服务商那边的消费上限来管。
+- **搜索词会离开服务商**，发到外部的搜索服务，而模型是从页面发给它的内容里取搜索词的。不要在会搜索的页面里填私人信息。
+- 授权对话框会写明这个页面可以让模型搜索网页。以前允许过、当时还没有声明搜索的页面（单独允许的、按类型允许的、或者
+  **以后都允许**），会再问你一次。
+- 有页面搜索过以后，**设置 → 用量**、**AI 模型**面板和 CSV（每行末尾的 `today_searches`、`month_searches`、
+  `total_searches`）会显示服务商报告的搜索次数。
+- 站点上的页面和内置编辑器从不搜索。
+
+### 允许和撤销
 
 - 页面第一次调用时，Open Artifacts 窗口里会弹出对话框：选一个来源，再选**允许这个页面**、**所有「<类型>」作品都允许**
   或**以后都允许，不再问**。**不允许**就拒绝。因类型或**以后都允许**而放行的页面不弹对话框，窗口会在顶栏下方提示，并带
@@ -650,17 +667,19 @@ agent 怎么用来源、没有来源时怎么办，见 [Agent 使用指南](agen
 
 ### 发送目标
 
-**发送目标**是文档可以从页面直接发过去的地方：微信公众号的草稿箱、飞书或 Lark、Google Docs，或者你自己的程序。每种服务怎么设置，见
+**发送目标**是文档可以从页面直接发过去的地方：微信公众号的草稿箱、飞书或 Lark、Google Docs、博客或网站，或者你自己的程序。每种服务怎么设置，见
 [发送文档](send.zh-CN.md)。在**设置 → 发送目标**里设置，也可以在终端里：
 
 ```bash
 open-artifacts send targets                              # 看设置了哪些；给程序用加 --json
 open-artifacts send targets add mp --provider wechat --set appId=wx… --secret-env WECHAT_APP_SECRET
 open-artifacts send targets add fs --provider feishu --set region=lark --set appId=cli_… --secret-stdin
-open-artifacts send targets add blog --set folder=/Users/me/posts -- node ~/bin/to-blog.mjs
+open-artifacts send targets add my-blog --provider micropub --set endpoint=https://example.com/micropub --secret-env BLOG_TOKEN
+open-artifacts send targets add posts --set folder=/Users/me/posts -- node ~/bin/to-blog.mjs
 open-artifacts send targets set mp --label "我们的公众号"   # 修改；没写的保持不变
 open-artifacts send targets set fs --agent-may-send on   # 你让 Agent 发时，它可以发到这里；off 收回
 open-artifacts send targets test mp
+open-artifacts send targets check my-blog                # 只用于博客或网站：每样都试一遍，会在那边留下一篇测试文章
 open-artifacts send targets signin fs                    # 在浏览器里打开对方的登录页
 open-artifacts send targets remove mp
 ```
@@ -673,12 +692,16 @@ Agent 读取本地文档时，能看到哪些目标接收这种文档、有没�
 公众号没有这个开关。Agent 总能把文档存进草稿箱，只有你能发布
 （见[让 Agent 替你发](send.zh-CN.md#让-agent-替你发)）。
 
-`--set` 的名字：`wechat` 有 `appId` 和 `apiBase`，`feishu` 有 `region`、`appId` 和 `folder`，`google` 有 `clientId`；你自己的程序用什么名字都行
-（见[编写发送文档的程序](integrating/send-program.zh-CN.md)）。程序也可以有密钥，`--format` 选交给它哪种文件。
+`--set` 的名字：`wechat` 有 `appId` 和 `apiBase`，`feishu` 有 `region`、`appId` 和 `folder`，`google` 有 `clientId`，`micropub`（博客或网站，
+密钥是它的令牌）有 `endpoint`；你自己的程序用什么名字都行（见[编写发送文档的程序](integrating/send-program.zh-CN.md)）。程序也可以有密钥，
+`--format` 选交给它哪种文件。
+
+`check` 是给写网站接口的人用的。它会传文件、新建一篇文章、读出来再更新，每一步打印一行（见[试一试](integrating/blog-endpoint.zh-CN.md#试一试)）。
+这篇文章会留在网站上。网站没有写明支持草稿时，它可能会公开，所以要加上 `--publish` 才会继续。
 
 | 文件（在 `~/.agents/open-artifacts/`，或 `$OPEN_ARTIFACTS_HOME`） | 内容 |
 | --- | --- |
-| `send.json` | 目标、代表[密钥库](#密钥存在哪里)里那些密钥的引用（或密钥本身），以及是否允许 Agent 发送（`agentMaySend`），权限 `0600`。页面、agent 和列表都拿不到密钥，只显示最后四位 |
+| `send.json` | 目标、代表[密钥库](#密钥存在哪里)里那些密钥的引用（或密钥本身），是否允许 Agent 发送（`agentMaySend`），还有上次测试时发现的、网站用来收文件的另一个域名（`mediaHost`），权限 `0600`。页面、agent 和列表都拿不到密钥，只显示最后四位 |
 | `send-tokens.json` | 飞书和 Google 的登录：`keyStorage` 为 `system` 时保存指向[密钥库](#密钥存在哪里)的引用（否则以权限 `0600` 的 JSON 保存令牌本身），以及过期时间和账号信息。**退出登录**或删除目标会删掉它 |
 | `send/<作品 id>.json` | 发到过哪里：标题、填过的内容、那边文档的 id，下次发送靠它更新。作品在回收站里时仍然保留 |
 
@@ -691,7 +714,8 @@ Agent 读取本地文档时，能看到哪些目标接收这种文档、有没�
 **登录后的浏览器可以管理整个作品库**，包括删除作品、更改 Agent 权限、安装类型和启动 Agent 会话。给别人看作品请用[分享面板](sharing.zh-CN.md)。
 编辑器使用作品库所在电脑上的模型和媒体来源，授权提示和限额也和在那台电脑上操作时一样。
 
-1. 选择**专用**的 IP 或域名。同一个地址上其他端口的 HTTPS 服务也会收到登录 Cookie。
+1. 选择**专用**的 IP 或域名，上面不要有别的服务。浏览器会把登录 Cookie 发给这个地址上的每一个 HTTPS 服务，不分端口，
+   拿到 Cookie 就等于拿到你的作品库。要让设备[保持登录](#在一台设备上保持登录)时，这一点更重要。
    准备另一台设备信任、覆盖该域名或 IP 的证书，把 PEM 格式的证书链和私钥保存在运行 Open Artifacts 的电脑上。
    不想另外跑服务，可以用这两种办法拿到证书：
    - [mkcert](https://github.com/FiloSottile/mkcert)：`mkcert 192.168.1.20` 会生成 `192.168.1.20.pem` 和
@@ -707,24 +731,41 @@ open-artifacts access enable --host 192.168.1.20 --name library.example.com --ce
 
 3. 在另一台设备的浏览器里打开命令显示的 HTTPS 地址，输入登录码。登录码是四个一组的 12 个字符（比如 `7K2M-Q9XD-4HTR`，
    不区分大小写，空格也可以），5 分钟内有效，只能使用一次，输错 5 次就作废；重新获取也会让前一个未使用的码失效。
-   每次登录最长保持 12 小时。请勿把登录码发给 Agent 或放进网址里。
+   每次登录最长保持 12 小时，daemon 重启也会让它结束，除非勾选了[在这台设备上保持登录](#在一台设备上保持登录)。
+   请勿把登录码发给 Agent 或放进网址里。
 
 ```bash
-open-artifacts access status    # 查看地址和当前使用的端口
-open-artifacts access code      # 获取新登录码
-open-artifacts access disable   # 断开所有远程浏览器并关闭入口
+open-artifacts access status            # 查看地址和当前使用的端口
+open-artifacts access code              # 获取新登录码
+open-artifacts access devices           # 查看已登录的浏览器
+open-artifacts access logout <设备>     # 让其中一个退出登录
+open-artifacts access disable           # 断开所有远程浏览器并关闭入口
 ```
 
 **设置 → 权限与限额 → 远程访问**会显示是否开启、可复制的地址和获取登录码的命令；保存的入口没能恢复时，也会写明原因。
-在远程设备上点那里的**退出登录**即可结束这个浏览器的登录，其他设备仍然保持连接。
+
+### 在一台设备上保持登录
+
+在自己的手机或平板上，可以在登录页勾选**在这台设备上保持登录**。这个浏览器会一直保持登录，daemon 重启也不受影响，
+直到连续 30 天没有使用。这个选项默认不勾选，第一次登录仍然要输入登录码，30 天不能修改。别人也会用的设备不要勾选。
+
+在运行 Open Artifacts 的电脑上，**设置 → 权限与限额 → 已登录的设备**和 `open-artifacts access devices` 会列出每个已登录的
+浏览器、上次使用的时间，以及是否保持登录。点那里的**退出登录**，或运行 `open-artifacts access logout <设备>`，就能让其中一台
+立即退出，并关掉它打开着的页面，手机丢了就这样做。名称取自浏览器自己报告的信息，iPad 上的 Safari 可能会显示成 Mac。
+远程设备看不到这个列表，只能在自己的设置里点**退出登录**让自己退出，其他设备仍然保持连接。Agent 不能查看这个列表，也不能让设备退出。
+
+登录失效后，开着的作品页面会在顶部说明。点那里的**登录**，在新打开的标签页里输入新的登录码，再回到原来的页面，它会自己保存你的改动。
 
 作品库的默认端口是 4840。默认可用后续 1024 个端口（最大 65535）按需打开编辑器。
 每个类型的编辑器和每个隔离的网页都使用独立来源，分配时会跳过已占用的端口，重启后保留分配记录。
 两台设备之间要能通过原端口号访问指定范围。自定义服务需支持按名称访问（`localNames`）。只想转发一个端口可以用下面的 SSH 方式。
 
 远程访问默认关闭。开启后 daemon 会保持运行，将地址、端口范围和证书路径保存在 Open Artifacts 主目录下的 `owner-access.json`，
-在 `owner-ports.json` 中保存来源分配。重启 daemon 后自动恢复监听，所有登录码和浏览器会话都会失效。
-如果证书或端口不可用，可以用 `access status` 查看原因，本机仍可正常使用。要换地址、端口范围或证书，先关闭再重新启用。
+在 `owner-ports.json` 中保存来源分配。重启 daemon 后自动恢复监听，所有登录码和没有选择保持登录的会话都会失效。
+开着的页面会留住没保存的改动，等这个浏览器登录后，它会自己保存。
+`owner-devices.json` 保存选择了保持登录的设备，里面只有名称、两个日期和 Cookie 的哈希值，不能用来登录。
+如果证书或端口不可用，可以用 `access status` 查看原因，本机仍可正常使用。证书在原路径续期后，重启 daemon 即可。
+要换地址、端口范围或证书路径，先关闭再重新启用，所有设备都会退出登录。
 原有回环端口、CLI、MCP 和 Harness 接口仍只供本机使用。所有 `access` 命令均支持 `--json`。
 
 ## 从另一台电脑打开：只要一个端口

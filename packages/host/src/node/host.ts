@@ -24,7 +24,7 @@ import { httpError, json, type Handler } from '../core/http.ts';
 import { linkApiRoutes } from '../core/link/routes.ts';
 import { LINK_MAX_BODY_BYTES, type LinkServices } from '../core/link/services.ts';
 import { parseMcpConfig, type McpConfig } from '../core/mcp/config.ts';
-import { ConfigError, signInMethodsProblem } from '../core/config.ts';
+import { ConfigError, runsPages, runsPublishedTypes, signInMethodsProblem } from '../core/config.ts';
 import { connectedAppRoutes } from '../core/mcp/oauth.ts';
 import { isMcpPath, MCP_MAX_BODY_BYTES } from '../core/mcp/routes.ts';
 import { startMcpWebhooks } from '../core/mcp/webhooks.ts';
@@ -34,6 +34,7 @@ import type { HostConfig, SqlDriver } from '../core/types.ts';
 import { emitEvent, forgetPluginRoles, pluginServices, purgeExpiredPluginKv, startSitePlugins, type LoadedPlugin, type Plugins } from '../core/plugins/index.ts';
 import { artifactRef } from '../core/plugins/registry.ts';
 import { hostKindOf, wrongHostResponse } from '../core/page-token.ts';
+import { PageThumbnails, type PagePicture, type PagePictures } from '../core/thumbnails.ts';
 import { nodeHandler, sendResponse } from './adapter.ts';
 import { keptFolders, localFolders, makeFolder, type KeptFolders } from './artifact-folders.ts';
 import { openBlobStore } from './azure-blob.ts';
@@ -45,6 +46,7 @@ import { lockDataDir, type SiteLease } from './lease.ts';
 import { createLinkPresence, nodeLinkServices, removeArtifactFolder } from './link.ts';
 import { DEFAULT_TYPES_DIR, mcpRoutes, nodeMcpServices } from './mcp.ts';
 import { nodeFrameTypes, PAGE_TITLE, PAGE_TYPE, parsePageNetwork, type PageNetwork } from './frames.ts';
+import { pagePictureIn } from './page-pictures.ts';
 import { createRooms, nodeTitles, type HostRooms } from './rooms.ts';
 import { nodeSiteTypes, siteTypeImport, withSiteTypes, type NodeSiteTypes } from './site-types.ts';
 import type { ObjectStore } from './object-store.ts';
@@ -64,9 +66,8 @@ export interface StartHostOptions {
   uiDir: string;
   /**
    * Page artifacts on the frame engine (`frames.ts`): the pages' network (default `OA_PAGE_NETWORK`), the types
-   * folder (default the MCP's), the frame client (default `<uiDir>/frame-host/client`). `false`: none. Always none
-   * when both origins share one site (`OA_CONTENT_SAME_SITE`): a page needs a host name of its own the app is not
-   * same-site with.
+   * folder (default the MCP's), the frame client (default `<uiDir>/frame-host/client`). `false`: none. None either
+   * when both origins share one site (`OA_CONTENT_SAME_SITE`), unless `OA_SAME_SITE_PAGES` turns them on (`runsPages`).
    */
   pages?: { network?: PageNetwork; typesDir?: string; clientDir?: string } | false;
   /** Read `X-Forwarded-Host` / `X-Forwarded-Proto` (only behind a proxy that sets them: `OA_TRUST_PROXY=1`). */
@@ -301,6 +302,15 @@ function zipNameOf(title: string): string {
   return name || 'artifact';
 }
 
+/** The pictures of the pages in the artifacts' folders. */
+export function nodePagePictures(rooms: Pick<HostRooms, 'rootOf' | 'folders'>): PagePictures {
+  const read = async (id: string, dark = false): Promise<PagePicture | null> => {
+    await rooms.folders.ready(id);
+    return pagePictureIn(rooms.rootOf(id), dark);
+  };
+  return { read, version: async (id) => (await read(id))?.version ?? null };
+}
+
 /** The platform services of the app origin over the rooms. */
 export function nodeServices(input: { catalog: Catalog; config: HostConfig; rooms: HostRooms; events: HostEvents; uiDir: string; reloadUi?: boolean; trashDays?: number; linkOnline?: (userId: string) => boolean; plugins?: Plugins; pluginRegistry?: Plugins | null }): AppServices {
   const { catalog, config, rooms, events } = input;
@@ -311,13 +321,14 @@ export function nodeServices(input: { catalog: Catalog; config: HostConfig; room
     access: new AccessCache(catalog, config, { groupsOf: (id) => catalog.userGroups(id), ...(input.plugins ? { plugins: input.plugins } : {}) }),
     ...(registry ? { pluginDescriptions: () => registry.describe() } : {}),
     titles: nodeTitles(rooms),
+    ...(rooms.frames?.runs(PAGE_TYPE) ? { thumbnails: new PageThumbnails(nodePagePictures(rooms)) } : {}),
     async pageFor(artifact, principal, role) {
       const { url, pageUrl } = await rooms.pageFor(artifact, principal, role);
       return { url, pageUrl };
     },
     refreshAccess: (id) => rooms.refresh(id),
     refreshAccessMany: (ids) => rooms.refreshMany(ids),
-    builtinTypes: () => Object.entries(TYPES).map(([id, { title }]) => ({ id, title })),
+    builtinTypes: () => [...Object.entries(TYPES).map(([id, { title }]) => ({ id, title })), ...(rooms.frames?.runs(PAGE_TYPE) ? [{ id: PAGE_TYPE, title: PAGE_TITLE }] : [])],
     typeInfo: (type) => (isTypeName(type) ? { title: TYPES[type].title } : type === PAGE_TYPE && rooms.frames?.runs(type) ? { title: PAGE_TITLE } : rooms.frames?.runs(type) ? { title: rooms.siteTypes?.row(type)?.name ?? type } : null),
     async archive(id, method) {
       const artifact = await catalog.getArtifact(id);
@@ -423,9 +434,9 @@ async function assemble(options: StartHostOptions, ground: Ground, log: (line: s
   // `OA_AUTH=[]` needs a plugin that signs people in: without one, nobody could, so the host does not start.
   const signInProblem = signInMethodsProblem(config, plugins);
   if (signInProblem) throw new ConfigError('OA_AUTH', signInProblem);
-  const pages = options.pages === false || config.contentSameSite ? null : (options.pages ?? {});
-  // The published types run where pages run (they are pages of a type someone published).
-  const siteTypes = pages ? nodeSiteTypes({ dataDir: env.dataDir, driver: catalog.driver, log, store }) : null;
+  const pages = options.pages === false || !runsPages(config) ? null : (options.pages ?? {});
+  // The published types run where pages run (they are pages of a type someone published), but never on one domain.
+  const siteTypes = pages && runsPublishedTypes(config) ? nodeSiteTypes({ dataDir: env.dataDir, driver: catalog.driver, log, store }) : null;
   await siteTypes?.load();
   const rooms = await createRooms({
     config,
@@ -440,7 +451,7 @@ async function assemble(options: StartHostOptions, ground: Ground, log: (line: s
               typesDir: pages.typesDir ?? options.mcp?.typesDir ?? (process.env.OA_TYPES_DIR?.trim() || DEFAULT_TYPES_DIR),
               clientDir: pages.clientDir ?? join(options.uiDir, 'frame-host', 'client'),
             }),
-            siteTypes!,
+            siteTypes,
           ),
           siteTypes,
           network: pages.network ?? parsePageNetwork(process.env),
@@ -460,7 +471,7 @@ async function assemble(options: StartHostOptions, ground: Ground, log: (line: s
     else await rooms.refreshAll();
   };
   const link = nodeLinkServices({ rooms, catalog, events, presence: linkPresence, archive: services.archive, version: HOST_VERSION, log, siteOrigin: config.appOrigin, access: services.access });
-  if (pages) log(`types: published types ${config.typesPublish === 'off' ? 'off (OA_TYPES_PUBLISH=off)' : `by ${config.typesPublish ?? 'admins'} (OA_TYPES_PUBLISH)`}; kept under ${join(env.dataDir, 'types')}`);
+  if (siteTypes) log(`types: published types ${config.typesPublish === 'off' ? 'off (OA_TYPES_PUBLISH=off)' : `by ${config.typesPublish ?? 'admins'} (OA_TYPES_PUBLISH)`}; kept under ${join(env.dataDir, 'types')}`);
 
   // The app origin's routes: the app's own, then the Link API.
   const router = appRouter(options.providers ? { providers: options.providers } : {});

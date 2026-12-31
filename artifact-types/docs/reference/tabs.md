@@ -98,6 +98,10 @@ in `read <root>` (or `$lid:p`).
   `sans`, `serif` or `mono`, or one most computers have: `arial`, `courier`, `georgia`, `helvetica`, `times`,
   `verdana`. `headingFont` sets headings 1 to 3; headings 4 to 6 and the body use `textFont`, on the page and in Word,
   PDF and HTML exports alike.
+- `["properties", "<name>"]` sets what the doc says of itself beside its text, a text or a list of texts (`tags`,
+  `summary`, `section`, `source-url`, …); `["properties"]` sets all at once; `delete` takes one or all out. `read <root>`
+  shows them. They are not on the page: a send fills the fields of the same name with them. Set them when the person
+  asks, or says how the doc is to be filed or sent.
 - `["locked"]` set (to `{}`, or `{"note": "<why>"}`) locks the doc, and `delete` unlocks it. Only an owner may:
   you act for the owner; a page whose person isn't one is refused with `not_owner`. While it is locked, a patch of
   `["locked"]` alone is the only write that lands; anything else, a lock patch mixed with other entries included,
@@ -106,6 +110,12 @@ in `read <root>` (or `$lid:p`).
 
 ## Dropdown lists
 
+The chip that shows a list's option in the text (`SKILL.md`, Chips):
+
+| `type` | Where | Fields |
+|---|---|---|
+| `dropdown` | in text | `enum`: a dropdown list's id (or `$lid:<alias>`), `index`: the option (0-based), or `null` for none yet. |
+
 - `create enum` adds one: `{"name", "options": [{"name"}, …]}`. `read <root>`'s `enums` lists each with its `id`
   and its options' names.
 - `{"verb": "read", "ref": {"object": "enum", "id": "<list id>"}}` (in a batch, or as `open-artifacts read <root>
@@ -113,6 +123,8 @@ in `read <root>` (or `$lid:p`).
 - `{"verb": "update", "ref": {"object": "enum", "id": "<list id>"}, "payload": {"kind": "value", "value": {"name",
   "options"}}}` writes it whole. A dropdown chip names its option by position, so leave each option where it is:
   rename it in place, `"disabled": true` hides it from the picker (chips on it stay), and new ones go at the end;
-  fewer options is refused (`enum_shrinks`). `order` sets where an option shows in the picker; `color` is one of
-  `gray`, `sky`, `mineral`, `olive`, `pencil`, `poppy`, `fig`, `plum`. People add and edit options from a chip's
-  picker too, so read the list right before you write it.
+  fewer options is refused (`enum_shrinks`). `order` sets where an option shows in the picker. Leave `color` out
+  unless the person asks for one: an option without it is coloured by its name beside the others (Done green, Blocked
+  red, 🟠 orange, Pass green once the list has Fail). It is one of `gray`, `sky`, `mineral`, `olive`, `pencil`,
+  `orange`, `poppy`, `fig`, `plum`, or a plain name such as `green` or `red`. People add and edit options from a
+  chip's picker too, so read the list right before you write it.

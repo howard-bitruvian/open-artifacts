@@ -3,15 +3,14 @@
  * when asked, an outer Shell (a loopback one, or a site's): what it sends each of them, and what it fetched.
  */
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { stripTypeScriptTypes } from 'node:module';
 import { join } from 'node:path';
 import vm from 'node:vm';
+import { clientScriptFromSource } from '../src/frame/local.ts';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export type Any = any;
 
-const SHELL_SRC = stripTypeScriptTypes(readFileSync(join(import.meta.dirname, '..', 'src', 'frame', 'client', 'shell.ts'), 'utf8'));
+const SHELL_SRC = clientScriptFromSource(join(import.meta.dirname, '..', 'src', 'frame', 'client', 'shell.ts'));
 export const HERE = 'http://127.0.0.1:4100';
 export const CONTENT = 'http://art-x.frame.localhost:4100';
 export const OUTER = 'http://127.0.0.1:4200';
@@ -75,12 +74,16 @@ export interface Shell {
   page(data: Record<string, unknown>): void;
   /** The outer Shell says something. */
   outer(data: Record<string, unknown>): void;
+  /** How many times the shell loaded itself again. */
+  reloads(): number;
   /** The page frame's box in the shell's viewport, as `getBoundingClientRect` gives it (left, top, width, height). */
   frameBox: { left: number; top: number; width: number; height: number };
   /** The page frame loads a document (its `load` event). */
   loadFrame(): void;
   /** The keyboard is in the page frame, or out of it. */
   focusFrame(focused: boolean): void;
+  /** The browser gives the shell's own window the focus, or takes it. */
+  focusWindow(focused: boolean): void;
   /** The shell's window resizes. */
   resize(): void;
   /** The ResizeObservers the shell made: what each watches, and its callback. */
@@ -143,13 +146,15 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
   const query = new URLSearchParams(opts.query);
   if (opts.outer) query.set('open_artifacts_shell', outerOrigin);
   const search = query.toString();
-  const location = new URL(`${HERE}/f/art_x/${search ? `?${search}` : ''}`);
+  let reloads = 0;
+  const location = Object.assign(new URL(`${HERE}/f/art_x/${search ? `?${search}` : ''}`), { reload: () => void reloads++ });
   const document = stub('document');
   Object.assign(document, {
     readyState: 'complete',
     visibilityState: 'visible',
     title: '',
     activeElement: null,
+    fullscreenElement: null,
     documentElement: Object.assign(stub('html'), { dataset: {} }),
     body: Object.assign(stub('body'), { append: () => undefined }),
     addEventListener: () => undefined,
@@ -278,9 +283,15 @@ export async function innerShell(routes: Record<string, Route>, opts: InnerShell
     anchors: () => made.filter((el) => el.tagName === 'A'),
     page: (data) => emit(data, pageWin, CONTENT),
     outer: (data) => emit(data, outerWin, outerOrigin),
+    reloads: () => reloads,
     frameBox,
     loadFrame: () => frame.fire('load'),
     focusFrame: (focused) => Object.assign(document, { activeElement: focused ? frame : null, hasFocus: () => focused }),
+    focusWindow: (focused) => {
+      document.hasFocus = () => focused;
+      const type = focused ? 'focus' : 'blur';
+      listeners.get(type)?.forEach((fn) => fn({ type }));
+    },
     resize: () => listeners.get('resize')?.forEach((fn) => fn({ type: 'resize' })),
     observers,
     link: () => {

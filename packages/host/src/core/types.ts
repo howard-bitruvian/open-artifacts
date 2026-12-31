@@ -162,6 +162,8 @@ export interface HostConfig {
    * Absent means two sites, which `parseConfig` enforces. What it weakens is in `docs/hosting.md`.
    */
   contentSameSite?: boolean;
+  /** `OA_SAME_SITE_PAGES`: page artifacts run with `contentSameSite` too. Absent there: they do not (`runsPages`). */
+  sameSitePages?: boolean;
   /**
    * `OA_TYPES_PUBLISH`: who may publish artifact types to the site (`off`, `admins`, `members`). Absent reads as
    * `admins`; `parseConfig` always sets it, and to `off` with `contentSameSite`.
@@ -286,6 +288,10 @@ export interface ArtifactRow {
   titlePending?: { title: string; until: string };
   /** Its change number ({@link LinkManifest.change} of the protocol): a new, larger one after each change of its files or title. */
   change?: number;
+  /** The version of the picture a page names for its card, as it was last looked at (`thumbnails.ts`); omitted for none. */
+  thumbnail?: string;
+  /** The {@link change} it had then; omitted while nobody looked. */
+  thumbnailChange?: number;
   ownerUser: string;
   workspaceId: string | null;
   generalAccess: GeneralAccess;

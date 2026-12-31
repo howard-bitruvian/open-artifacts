@@ -16,11 +16,13 @@ import {
   AGENT_PROMPT,
   SKILL_GENERATED_BY,
   TOOL_DEFINITIONS,
+  shortToolDefinitions,
   skillFileKey,
   toolCallContent,
   type SessionModelChoice,
   type SessionModelsResult,
   type ToolDefinition,
+  type ToolLoading,
   type WakeDeliverParams,
   type WakeDeliverStatus,
 } from '@openartifactsai/protocol';
@@ -28,6 +30,7 @@ import pkg from '../package.json' with { type: 'json' };
 import type { OpenState } from './gui-rpc.ts';
 import { findNode, spawnDaemon } from './node.ts';
 import { daemonPages, openWaitFromEnv, PageOpens, type OpenRpc } from './open.ts';
+import { OnDemand } from './on-demand.ts';
 import type { OpenCodeContext, OpenCodeEvent, OpenCodeModel, OpenCodeModelRef, OpenCodeSession, OpenCodeSkill, OpenCodeTextContent, OpenCodeToolAfter, OpenCodeToolResult } from './opencode.ts';
 import { hostRuntime } from './runtime.ts';
 import { generateOf, openCodeSample } from './sample.ts';
@@ -45,8 +48,8 @@ export const SYNTHETIC_LABEL = 'Open Artifacts';
 /** Where the hub is kept on `globalThis`. */
 export const HUB_KEY: symbol = Symbol.for(`open-artifacts.opencode/${VERSION}`);
 
-/** How the skill reads for OpenCode: native tools, and pages shown in the computer's browser. */
-export const SKILL: Omit<InstallSkillOptions, 'dir' | 'force'> = { command: COMMAND, agentName: AGENT_NAME, tools: 'native', opens: 'system' };
+/** How the skill reads for OpenCode: the entry form (`quickstart` answers the steps), native tools, and pages shown in the computer's browser. */
+export const SKILL: Omit<InstallSkillOptions, 'dir' | 'force'> = { command: COMMAND, form: 'entry', agentName: AGENT_NAME, tools: 'native', opens: 'system' };
 
 /**
  * OpenCode's profile, also reported in `hello`: a daemon that does not ship `harnesses/opencode.json` (an older one
@@ -101,6 +104,8 @@ export interface HubOptions {
   spawn?: DaemonSpawn;
   /** Where the hub is kept on `globalThis` (default {@link HUB_KEY}). */
   key?: symbol;
+  /** When a session gets the artifact tools (default: the plugin's `loading` option, `OPEN_ARTIFACTS_LOADING`, `on-demand`). */
+  loading?: ToolLoading;
   /** How long an OpenCode Desktop window has to show a page (default `open.ts`'s `OPEN_WAIT_MS`). */
   openWaitMs?: number;
 }
@@ -228,12 +233,16 @@ export class Hub {
   readonly locations = new Set<HubLocation>();
   /** The tool definitions: the daemon's once connected, the kit's before. */
   definitions: ToolDefinition[] = TOOL_DEFINITIONS.map((tool) => ({ ...tool }));
+  /** The tools have the short texts: a plugin that loads on demand asked for them. */
+  private short = false;
   /** The always-on prompt, with its `<open_artifacts>` tags: the daemon's once connected, the kit's before. */
   prompt: string = AGENT_PROMPT;
   /** The skill as OpenCode gets it. */
   skill: OpenCodeSkill;
   /** Resolves once the skill file is in place (written, or found from an earlier connection). */
   readonly skillReady: Promise<void>;
+  /** The sessions that got the artifact tools when they needed them (`on-demand.ts`). */
+  readonly later = new OnDemand();
   /** The pages waiting for an OpenCode Desktop window to show them, and whether a window is there (`open.ts`). */
   readonly opens: PageOpens;
 
@@ -277,6 +286,14 @@ export class Hub {
     this.skill = { id: COMMAND, name: kit.name, description: kit.description, path: join(this.skillsDir, COMMAND, 'SKILL.md'), content: kit.body };
     this.skillReady = this.loadSkill();
     this.opens = new PageOpens(options.openWaitMs ?? openWaitFromEnv());
+  }
+
+  /** The tools with the short texts, from here on. Before a location registers them. */
+  useShortTools(): void {
+    if (this.short) return;
+    this.short = true;
+    this.definitions = shortToolDefinitions(this.definitions);
+    this.registeredTools = toolsKey(this.definitions);
   }
 
   /** Whether the last instance left (or the hub was closed). */
@@ -399,7 +416,7 @@ export class Hub {
   /** Tools, prompt and skill as the daemon has them now; each step on its own. */
   private async refresh(h: Harness): Promise<void> {
     try {
-      const definitions = await h.tools();
+      const definitions = await h.tools({ short: this.short });
       const key = toolsKey(definitions);
       if (key !== this.registeredTools) {
         this.registeredTools = key;
@@ -604,6 +621,7 @@ export class Hub {
     }
     const entry = this.entry(sessionID);
     const idle = entry.status !== 'running';
+    this.later.give(sessionID);
     const metadata = { openArtifacts: { artifact: params.artifact || null, reason: params.source?.reason ?? null, from: params.source?.from?.kind ?? null } };
     try {
       if (params.source?.from?.kind === 'owner') {
@@ -683,6 +701,7 @@ export class Hub {
         this.onceAttached(sessionID, 'detach', (h, caller) => h.detach(caller));
         this.sessions.delete(sessionID);
         this.infos.delete(sessionID);
+        this.later.forget(sessionID);
         return;
     }
   }
@@ -755,6 +774,8 @@ export class Hub {
     entry.owner = location;
     entry.directory = workspace;
     entry.status = 'running';
+    // What it is started for is an artifact.
+    this.later.give(session.id);
     await location.ctx.session.prompt({ sessionID: session.id, text: request.text, delivery: 'steer' });
     queueMicrotask(() => void this.track(session.id, location).catch((error: unknown) => this.log(`open-artifacts attach ${session.id}: ${messageOf(error)}`)));
     return { session: session.id, workspace };

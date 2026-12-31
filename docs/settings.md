@@ -319,7 +319,7 @@ open **Configurações** and choose a section such as **Compartilhamento** (Shar
 | --- | --- |
 | **Sharing** | The sites artifacts are shared to (this network, the official site, the ones you added): adding a site, signing in, the default site, automatic sharing, turning a site off, removing one ([Sites](sharing.md#sites)). In Open Artifacts Desktop a site's **…** menu also has **Open site**: a site with live sharing opens in a Desktop tab, another opens its page in your browser ([Sites in Desktop](sharing.md#sites-in-desktop)). |
 | **Models** | Your model sources: add, edit, test, make one the default, remove, and where your keys are kept. The model and effort of each agent app's command line ([below](#models-permissions-and-connectors)). Under **Media**, who makes speech, transcripts, pictures, music, sound effects and video for artifacts ([Media](#media-sound-pictures-and-video)). |
-| **Send targets** | The places a doc can be sent to, such as a WeChat Official Account, Feishu, Google Docs or a program of yours: add, edit, test, sign in, remove ([below](#send-targets)). |
+| **Send targets** | The places a doc can be sent to, such as a WeChat Official Account, Feishu, Google Docs, your blog or a program of yours: add, edit, test, sign in, remove ([below](#send-targets)). |
 | **Access & limits** | [Agent permissions](#agent-permissions) and [Remote access](#open-your-library-over-https) for the local library, then, under **Model use by pages**, **Always allow** and the source it uses, the types you allowed as a whole (each can be taken back), the calls per artifact per hour, the calls per source per day with today's count, the output tokens per answer, and the media limits by the hour and by the day. |
 | **Usage** | Text model calls, tokens and media use for each artifact today, this month and in all. Sorting by **Calls** includes both text and media. **Export JSON** and **Export CSV** keep the counts separate. |
 | **Types** | Template attribution switch (**Include Open Artifacts template attribution**, remembered for all templates), where types are found, **Install type**, **New type**, turning a type on or off, updating or uninstalling an installed type, trusting a project's types ([Your own types](custom-types.md)). The types on the sites you connected are in **Templates**, which this section links to. |
@@ -413,7 +413,7 @@ in an artifact's folder, so an export or a copy carries none of it.
 | --- | --- | --- |
 | `models.json` (`$OPEN_ARTIFACTS_MODELS` names another path) | Your key sources (with each one's effort), the default one, the limits, the model and effort you chose for each agent app's command line (`harness`), and your media sources (`media`, [below](#media-sound-pictures-and-video)). Written with mode `0600`. Your keys are in this computer's key store, and here is what stands for each ([below](#where-your-keys-are-kept)); a key may be written `${ENV_VAR}` to read it from the environment. No route ever answers a key: lists show its last four characters. | **Settings → Models** on the home page; the consent dialog's **Add a model source…** |
 | `grants.json` | What you allowed: one artifact, every artifact of a type, or every artifact (**Always allow**); a page refused with **Not this page**; each artifact's connector permissions; and the devices (camera, microphone, …) you allowed or declined for a page. A deleted artifact's entries go with it. | The dialog a page's first call opens; the page's **AI models** and **Permissions** panels; **Settings → Access & limits** |
-| `usage/models.jsonl` | One line per model call: when, which artifact, source, model, tokens (exact, estimated or not reported), duration, result. A media call's line has its `kind` and `units` instead of tokens. Never the prompt or the answer, and never a key. A call you refused is kept too, as "not allowed", and counts toward no total; refusals of one artifact with the same code in the same minute are one line with a count (×N in the panel). Lines older than 400 days are folded into one total per artifact, and past 50,000 lines the oldest days are folded into one total per day, so the file stays small and the totals stay right. | Nothing: a record (shown in **Settings → Usage**) |
+| `usage/models.jsonl` | One line per model call: when, which artifact, source, model, tokens (exact, estimated or not reported), web searches, duration, result. A media call's line has its `kind` and `units` instead of tokens. Never the prompt or the answer, and never a key. A call you refused is kept too, as "not allowed", and counts toward no total; refusals of one artifact with the same code in the same minute are one line with a count (×N in the panel). Lines older than 400 days are folded into one total per artifact, and past 50,000 lines the oldest days are folded into one total per day, so the file stays small and the totals stay right. | Nothing: a record (shown in **Settings → Usage**) |
 | `connectors.json` (`$OPEN_ARTIFACTS_CONNECTORS` names another path) | Your connectors: the MCP servers pages and Data dashboards may call. | By hand ([Data](types/data.md)) |
 | `connector-usage.json` | Each artifact's calls per connector and tool: counts, failures, the last call. Never arguments or results. | Nothing: a record |
 
@@ -450,7 +450,26 @@ Choosing a source's model and effort, in **Settings → Models**:
   other pages use it too); **Don’t allow** keeps nothing. An app answering through its adapter or MCP connection has
   nothing to choose there.
 
-Allowing and taking back:
+### Web search
+
+A page that declares it may let the model search the web while it answers (`sample` with `webSearch: true`).
+
+- Only your own API key at the provider's own address can search, for OpenAI (`https://api.openai.com/v1`) and
+  Anthropic (`https://api.anthropic.com`). A Gemini key, a compatible endpoint or proxy, and an agent app cannot. The
+  model then answers from what it knows, and no search is sent.
+- **It costs more.** The provider charges your key for the searches, on top of the tokens. One call makes at most 5, and
+  nothing here repeats a search that failed. `limits.perArtifactPerHour` and `limits.perSourcePerDay` count calls, not
+  searches: a page at its limit can have made five times as many searches. The provider's own spending limit is what
+  bounds the bill.
+- **The words searched for leave the provider** for an outside search service, and the model takes them from what the page
+  sends. Do not type private things into a page that searches.
+- The dialog says that the page can have the web searched. A page you allowed before it declared this, by itself, by its
+  type or with **Always allow**, asks once more.
+- **Settings → Usage**, the **AI models** panel and the CSV (`today_searches`, `month_searches`, `total_searches`, at the
+  end of each row) show the searches the provider counted, once a page has made any.
+- Pages on a site and the built-in editors never search.
+
+### Allowing and taking back
 
 - A page's first call opens a dialog in the Open Artifacts window: pick a source, then **Allow this page**, **Allow all
   <type> artifacts** or **Always allow, don’t ask again**. **Don’t allow** refuses it. A page allowed by its type or by
@@ -799,17 +818,19 @@ operator can turn your keys off or limit the addresses ([hosting](hosting.md#pag
 ### Send targets
 
 A **send target** is a place a doc goes to from its page: the drafts of a WeChat Official Account, Feishu or Lark, Google
-Docs, or a program of your own. [Sending a doc](send.md) has the steps for each service. You set them up in **Settings →
-Send targets**, or in a terminal:
+Docs, a blog or website, or a program of your own. [Sending a doc](send.md) has the steps for each service. You set them up
+in **Settings → Send targets**, or in a terminal:
 
 ```bash
 open-artifacts send targets                              # what is set up; --json for a program
 open-artifacts send targets add mp --provider wechat --set appId=wx… --secret-env WECHAT_APP_SECRET
 open-artifacts send targets add fs --provider feishu --set region=lark --set appId=cli_… --secret-stdin
-open-artifacts send targets add blog --set folder=/Users/me/posts -- node ~/bin/to-blog.mjs
+open-artifacts send targets add my-blog --provider micropub --set endpoint=https://example.com/micropub --secret-env BLOG_TOKEN
+open-artifacts send targets add posts --set folder=/Users/me/posts -- node ~/bin/to-blog.mjs
 open-artifacts send targets set mp --label "Our account" # changes one; what you leave out stays
 open-artifacts send targets set fs --agent-may-send on   # agents may send there when you ask them to; off takes it back
 open-artifacts send targets test mp
+open-artifacts send targets check my-blog                # a blog or website only: tries everything, and leaves a test post there
 open-artifacts send targets signin fs                    # opens the service's page in your browser
 open-artifacts send targets remove mp
 ```
@@ -824,13 +845,18 @@ there on request at any [access level](#agent-permissions). Changing accounts or
 WeChat has no such switch. Agents can always save drafts there, and only you can publish them
 ([Ask your agent to send it](send.md#ask-your-agent-to-send-it)).
 
-`--set` takes `appId` and `apiBase` for `wechat`, `region`, `appId` and `folder` for `feishu`, `clientId` for `google`, and any
-name for a program of your own ([Writing a program to send docs with](integrating/send-program.md)). A program can get a
-secret too, and `--format` chooses the file it is given.
+`--set` takes `appId` and `apiBase` for `wechat`, `region`, `appId` and `folder` for `feishu`, `clientId` for `google`,
+`endpoint` for `micropub` (a blog or website, whose secret is its token), and any name for a program of your own ([Writing a
+program to send docs with](integrating/send-program.md)). A program can get a secret too, and `--format` chooses the file it
+is given.
+
+`check` is for whoever builds a site's endpoint. It uploads files, makes a post, reads and updates it, and prints one line a
+step ([Try it](integrating/blog-endpoint.md#try-it)). The post stays on the site. When the site does not say that it keeps
+drafts, the post may be public, so `check` stops unless you add `--publish`.
 
 | File (in `~/.agents/open-artifacts/`, or `$OPEN_ARTIFACTS_HOME`) | Holds |
 | --- | --- |
-| `send.json` | The targets, what stands for their keys in [the key store](#where-your-keys-are-kept) (or the keys), and whether agents may send there (`agentMaySend`). Mode `0600`. No page, agent or list ever gets a key: they show its last four characters |
+| `send.json` | The targets, what stands for their keys in [the key store](#where-your-keys-are-kept) (or the keys), whether agents may send there (`agentMaySend`), and for a site the other host that its last test found files go to (`mediaHost`). Mode `0600`. No page, agent or list ever gets a key: they show its last four characters |
 | `send-tokens.json` | The sign-ins at Feishu and Google: references to [the key store](#where-your-keys-are-kept) when `keyStorage` is `system` (else the tokens in mode `0600` JSON), plus expiry and account metadata. **Sign out** and removing the target delete them |
 | `send/<artifact id>.json` | What was sent where: the title, what you filled in, and the document's id at the service, so that the next send can update it. Kept while the artifact is in the trash |
 
@@ -846,8 +872,9 @@ daemon serves your original files. No site deployment or upload is needed. For s
 changing agent permissions, installing types and starting agent sessions.
 Editors use the library computer's model and media sources, with the same consent prompts and limits as on that computer.
 
-1. Choose a **dedicated** IP or DNS name. Other HTTPS services at that name, even on different ports, would receive
-   the same sign-in cookie. Use a certificate trusted by the other device that covers the name or IP you will open.
+1. Choose a **dedicated** IP or DNS name, one that serves nothing else. A browser sends its sign-in cookie to every
+   HTTPS service at that name, on any port, and whoever has the cookie has your library. This matters more for a
+   device that [stays signed in](#stay-signed-in-on-a-device). Use a certificate trusted by the other device that covers the name or IP you will open.
    Keep the PEM certificate chain and private key on the computer running Open Artifacts. Two ways to get one without
    running anything else:
    - [mkcert](https://github.com/FiloSottile/mkcert): `mkcert 192.168.1.20` writes `192.168.1.20.pem` and
@@ -865,18 +892,36 @@ open-artifacts access enable --host 192.168.1.20 --name library.example.com --ce
 
 3. Open the printed HTTPS address in the other browser and enter the code privately. The code (twelve characters in
    groups of four, such as `7K2M-Q9XD-4HTR`; case and spaces do not matter) grants one sign-in for five minutes.
-   Five wrong tries cancel it, and requesting another invalidates the unused one. Each browser stays signed in for up
-   to 12 hours. Never send the code to an agent or paste it into a URL.
+   Five wrong tries cancel it, and requesting another invalidates the unused one. The browser stays signed in for up
+   to 12 hours or until the daemon restarts, unless you tick
+   [Stay signed in on this device](#stay-signed-in-on-a-device). Never send the code to an agent or paste it into a URL.
 
 ```bash
-open-artifacts access status    # address and ports currently in use
-open-artifacts access code      # issue a new code
-open-artifacts access disable   # disconnect every browser and forget the listener
+open-artifacts access status            # address and ports currently in use
+open-artifacts access code              # issue a new code
+open-artifacts access devices           # the browsers signed in
+open-artifacts access logout <device>   # sign one of them out
+open-artifacts access disable           # disconnect every browser and forget the listener
 ```
 
 **Settings → Access & limits → Remote access** shows whether it is on, the address to copy and the command for a
-code, or, when the saved listener could not start again, why. On a remote device, choose **Sign out** there to end
-that browser's session and leave your other devices connected.
+code, or, when the saved listener could not start again, why.
+
+### Stay signed in on a device
+
+On your own phone or tablet, tick **Stay signed in on this device** on the sign-in page. That browser then stays signed
+in, also after the daemon restarts, until you don't use it for 30 days. The box starts off, the first sign-in always
+needs a code, and the 30 days cannot be changed. Leave it off on a device that other people use.
+
+On the computer that runs Open Artifacts, **Settings → Access & limits → Signed-in devices** and
+`open-artifacts access devices` list every browser that is signed in, when it was last used and whether it stays signed
+in. **Sign out** there, or `open-artifacts access logout <device>`, ends one of them at once and closes what it has
+open: do that when you lose a phone. Names come from what the browser says, so Safari on an iPad may be listed as a
+Mac. A remote device does not see this list. It can only sign itself out, with **Sign out** in its own settings, which
+leaves your other devices connected. Agents can neither read the list nor sign a device out.
+
+When a sign-in has ended, an artifact you left open says so at the top. Choose **Sign in** there, enter a new code in the
+tab that opens, and go back: the page saves your edits by itself.
 
 The default library port is 4840. By default the next 1024 ports (up to 65535) are available for editors. Each
 editor type and each isolated page gets its own origin. Ports open on demand, skip occupied ports and keep their
@@ -885,8 +930,11 @@ needs named addresses (`localNames`). For a single forwarded port, use [SSH](#fr
 
 Access starts off. Enabling it keeps the daemon awake and saves the address, ports and certificate paths in
 `owner-access.json` under the Open Artifacts home. `owner-ports.json` keeps origin assignments. Restarting the daemon
-restores the listener and invalidates all codes and sessions. If the certificate or port is unavailable, check
-`access status`. Local use still works. To change the address, range or credentials, disable and enable it again.
+restores the listener and invalidates every code, and every sign-in that was not kept. A page you left open keeps your
+unsaved edits. Once its browser is signed in, the page saves them by itself. `owner-devices.json` holds the devices that
+stay signed in: a name, two dates and a hash of each cookie, which signs nobody in. If the certificate or port is
+unavailable, check `access status`. Local use still works. After you renew the certificate at the same path, restart the
+daemon. To change the address, range or paths, disable and enable it again, which signs out every device.
 The existing loopback port, CLI, MCP and Harness interfaces stay local. Each `access` command also accepts `--json`.
 
 ## From another computer, through one port

@@ -6,14 +6,14 @@
 import { OFFICIAL_SITE, type SiteProbe, type SiteView } from '@openartifactsai/protocol';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 
-/** The types in the order the tiles and the Type filter show them, with design system after design. */
+/** The types in the order New and the Type filter show them, with design system after design. */
 export const TYPE_ORDER = ['docs', 'slides', 'sheets', 'design', 'design-system', 'data', 'whiteboard', 'motion'] as const;
 /** A type the page has a look for. */
 export type KnownType = (typeof TYPE_ORDER)[number];
 /** Whether the page has a look for a type id. */
 export const isKnownType = (id: string): id is KnownType => (TYPE_ORDER as readonly string[]).includes(id);
 
-/** Type ids in tile order: the known ones first, in {@link TYPE_ORDER}, then the rest as they came. */
+/** Type ids in New's order: the known ones first, in {@link TYPE_ORDER}, then the rest as they came. */
 export function inTypeOrder(ids: Iterable<string>): string[] {
   const list = [...new Set(ids)];
   const rank = (id: string) => (isKnownType(id) ? TYPE_ORDER.indexOf(id) : TYPE_ORDER.length + list.indexOf(id));
@@ -106,7 +106,7 @@ export function TypeIcon({ type, size = 18 }: { type: string; size?: number }) {
   );
 }
 
-/** The type a tile is drawn as: its own when the page has a look for it, else a template's first built-in type, else its own id. */
+/** The type a template is drawn as: its own when the page has a look for it, else a template's first built-in type, else its own id. */
 export const tileLook = (tile: { id: string; base?: readonly string[] }): string =>
   isKnownType(tile.id) ? tile.id : (tile.base?.find(isKnownType) ?? tile.id);
 
@@ -202,6 +202,8 @@ export const ICON = {
   chevron: 'm6 3.5 4.5 4.5L6 12.5',
   chevronBack: 'm10 3.5-4.5 4.5 4.5 4.5',
   tick: 'm3 8.5 3.25 3.25L13 4.75',
+  /** A box with a tick: choosing several artifacts. */
+  select: <><rect x="2.5" y="2.5" width="11" height="11" rx="2.25" /><path d="m5.25 8.25 2 2 3.75-4.25" /></>,
   globe: <><circle cx="8" cy="8" r="5.75" /><path d="M2.25 8h11.5M8 2.25c1.6 1.6 2.4 3.5 2.4 5.75S9.6 12.15 8 13.75C6.4 12.15 5.6 10.25 5.6 8S6.4 3.85 8 2.25Z" /></>,
   people: <><circle cx="6" cy="5.5" r="2.25" /><path d="M2 13c0-2.2 1.8-3.75 4-3.75S10 10.8 10 13M10.5 3.5a2.25 2.25 0 0 1 0 4M12 9.5c1.3.45 2.25 1.75 2.25 3.5" /></>,
   // The settings view: its gear, its way back, its sections, and the actions in them.

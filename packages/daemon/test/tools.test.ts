@@ -230,14 +230,20 @@ test('a confined MCP bridge cannot publish for a conversation in another workspa
   assert.equal(dirname(JSON.parse(valid.content[0]!.text).root), join(pinned, 'artifacts'));
 });
 
-test('MCP instructions are the agent prompt with the installed types', async () => {
-  const response = await fetch(`${state.url}/mcp`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}`, 'X-Open-Artifacts-Workspace': encodeURIComponent(workspace) },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } }),
-  });
-  const { result } = (await response.json()) as { result: { instructions: string } };
-  const text = result.instructions;
+test('MCP instructions name the installed types; asked for the whole text, they are the agent prompt', async () => {
+  const instructions = async (headers: Record<string, string> = {}): Promise<string> => {
+    const response = await fetch(`${state.url}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${state.token}`, 'X-Open-Artifacts-Workspace': encodeURIComponent(workspace), ...headers },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {} } }),
+    });
+    return ((await response.json()) as { result: { instructions: string } }).result.instructions;
+  };
+  const short = await instructions();
+  assert.ok(short.startsWith('<open_artifacts>'));
+  for (const id of ['greeter', 'design', 'slides']) assert.match(short, new RegExp(`^Types: .*\\b${id}[,.]`, 'm'), id);
+  assert.ok(!short.includes('<offers>'), 'no type may offer itself unless the person allows it');
+  const text = await instructions({ 'X-Open-Artifacts-Loading': 'always' });
   assert.ok(text.startsWith('<open_artifacts>'));
   assert.ok(text.includes('<installed_types>'));
   assert.ok(text.includes('- greeter: Greeter. The person wants a greeting card. Exports: TXT.'));
@@ -274,6 +280,17 @@ test('quickstart: an intent that names a type hands back the create call; any ot
 
   const other = await tool('Artifact', { action: 'quickstart', intent: 'other' });
   assert.equal((other.recommended as { id: string }).id, 'page', '"other" is the free page, the one type that lists it as an intent');
+});
+
+test('quickstart: another word for a type is that type, and an id nothing has is still refused', async () => {
+  for (const [said, id] of [['presentation', 'slides'], ['document', 'docs'], ['Dashboard', 'data'], ['diagram', 'whiteboard'], ['animation', 'motion'], ['greeting', 'greeter']] as const) {
+    const quick = await tool('Artifact', { action: 'quickstart', type: said, intent: 'one about owls' });
+    assert.equal(quick.error, undefined, `${said}: ${JSON.stringify(quick.error)}`);
+    assert.equal((quick.recommended as { id: string }).id, id, said);
+  }
+  assert.equal((await tool('Artifact', { action: 'quickstart', type: 'zzqx', intent: 'one about owls' })).error?.code, 'type_missing');
+  // Only there: publish takes a type's own address.
+  assert.ok((await tool('Artifact', { action: 'publish', type_url: 'open-artifacts://type/presentation', title: 'Owls', open: 'never' })).error);
 });
 
 test('create lists the actions from the type server and says what comes next', async () => {
