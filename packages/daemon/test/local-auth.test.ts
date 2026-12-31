@@ -10,7 +10,7 @@
  */
 
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { LIBRARY_ROUTES as R, type DaemonState } from '@openartifactsai/protocol';
@@ -30,6 +30,11 @@ before(async () => {
   workspace = tempDir('open-artifacts-local-auth-ws-');
   const shellDir = tempDir('open-artifacts-local-auth-shell-');
   const homeDir = tempDir('open-artifacts-local-auth-home-');
+  writeFileSync(join(shellDir, 'index.html'), '<!doctype html><title>Shell</title>');
+  mkdirSync(join(homeDir, 'library'), { recursive: true });
+  writeFileSync(join(homeDir, 'library', 'index.html'), '<!doctype html><title>Library</title>');
+  mkdirSync(join(homeDir, 'assets'), { recursive: true });
+  writeFileSync(join(homeDir, 'assets', 'app.js'), 'export {};');
   daemon = await startDaemon({
     port: 0,
     quiet: true,
@@ -65,8 +70,15 @@ test('unauthenticated loopback requests cannot read pages/API or spoof browser w
     title: 'Private Note',
   });
 
-  // Unauthenticated HTML pages return 401 unlock page with strict CSP and no cookie
-  for (const path of ['/', `/a/${record.id}`]) {
+  // Unauthenticated HTML pages (canonical and static SPA entry paths) return 401 unlock page with strict CSP and no cookie
+  for (const path of [
+    '/',
+    `/a/${record.id}`,
+    '/_open-artifacts/home/library',
+    '/_open-artifacts/home/library/',
+    '/_open-artifacts/home/library/index.html',
+    '/_open-artifacts/shell/index.html',
+  ]) {
     const res = await fetch(`${state.url}${path}`);
     assert.equal(res.status, 401, path);
     assert.equal(res.headers.get('set-cookie'), null, `${path} must not mint a cookie unauthenticated`);
@@ -75,6 +87,8 @@ test('unauthenticated loopback requests cannot read pages/API or spoof browser w
     assert.ok(!html.includes('Private Note'), `${path} must not leak artifact titles`);
     assert.ok(html.includes('open-artifacts daemon code'));
   }
+  // Static non-HTML assets remain servable
+  assert.equal((await fetch(`${state.url}/_open-artifacts/home/assets/app.js`)).status, 200);
 
   // Unauthenticated API reads are refused
   const listRes = await fetch(`${state.url}/api/open-artifacts.${R.artifacts}`);

@@ -2642,7 +2642,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     }
     if (p.startsWith(UI_PATHS.shell)) return this.staticUnder(req, res, this.shellDir, p.slice(UI_PATHS.shell.length));
     // The library page at its own address is the home page: it too carries the chosen language.
-    if (p === LIBRARY_PATH || p === `${LIBRARY_PATH}index.html`) return this.homePage(req, res, url);
+    if (p === LIBRARY_PATH || p === LIBRARY_PATH.slice(0, -1) || p === `${LIBRARY_PATH}index.html`) return this.homePage(req, res, url);
     if (p.startsWith(UI_PATHS.home)) return this.staticUnder(req, res, this.homeDir, p.slice(UI_PATHS.home.length));
     const shell = /^\/a\/(art_[0-9a-z]+)\/?$/.exec(p);
     if (shell) return this.shellPage(req, res, shell[1]!, url);
@@ -2692,6 +2692,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       return this.notFound(req, res);
     }
     if (!stat.isFile()) return this.notFound(req, res);
+    if (file.endsWith('.html') && !this.ownerRequests.has(req) && !this.hasBrowserSession(req) && !this.hasOwnerToken(req)) {
+      return this.localAuth.sendLoginPage(res, '/', /^zh\b/i.test(langOf(req) ?? ''));
+    }
     const etag = `W/"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
     const headers = { ETag: etag, 'Cache-Control': this.ownerRequests.has(req) ? 'no-store' : cache, 'X-Content-Type-Options': 'nosniff', 'Content-Type': contentType(file) };
     if (req.headers['if-none-match'] === etag) {

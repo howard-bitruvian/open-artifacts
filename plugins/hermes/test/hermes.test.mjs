@@ -241,7 +241,7 @@ describe('a page\'s model round in the Hermes plugin', { skip: skip ?? false }, 
       child.stdin.end();
       await new Promise((done) => (child.exitCode !== null ? done() : child.once('exit', done)));
       await fake.close();
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
     }
   });
 });
@@ -285,7 +285,7 @@ describe('the Hermes plugin in a fake gateway, against a real daemon', { skip: s
     } catch {
       // no daemon came up
     }
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   });
 
   it('registers its tools and hooks, makes an artifact, takes the owner\'s Ask live and hands a refused one over as data', { timeout: 120_000 }, () => {
