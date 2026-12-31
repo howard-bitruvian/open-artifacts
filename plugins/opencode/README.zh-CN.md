@@ -8,7 +8,7 @@
 
 需要 OpenCode 2。已在 2.5.1 和 2.6.6 验证原生工具可用。OpenCode 1 使用另一套插件 API。OpenCode 2 的开发版（`0.0.0-dev-…`）按有没有 `opencode plugin add` 命令来识别。
 
-> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
 
 ## OpenCode Desktop
 

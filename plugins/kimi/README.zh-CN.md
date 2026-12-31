@@ -6,7 +6,7 @@
 
 按 Kimi Work 3.2.31（macOS）写成，依据是它的代码、它自带的命令行和它的插件检查。还没有在运行中的应用里检查过：见[检查过什么](#检查过什么)。Windows 没有看过。
 
-> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
 
 ## 安装
 

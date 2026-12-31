@@ -4,7 +4,7 @@
 
 给豆包工作（Doubao Work，字节跳动的桌面 agent 应用）用，在「本地电脑」任务里。让豆包做幻灯片、设计画布、白板、电子表格、数据看板、文档、动画短片和设计系统：每件作品是本机的一个文件夹，在同一个本地页面里查看、修改、评论和导出。豆包工作使用自带的 Node.js。直接上传 `open-artifacts-doubao.zip`，无需解压。这个小包（0.30.0 约 63 KiB）包含 skill 和启动器。电脑上缺少兼容运行时，启动器才会在首次使用时下载（0.30.0 下载量为 39.3 MB，解压后为 112.9 MB）。
 
-> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
 
 ## 安装
 

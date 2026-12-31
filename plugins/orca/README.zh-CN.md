@@ -12,7 +12,7 @@ Open Artifacts 在 Orca 里接起来：agent 做的幻灯片、设计稿、白�
   [插件](https://github.com/openartifactsai/open-artifacts/blob/main/plugins/README.md)），它带来工具、skill 和运行时；或者
 - 命令行 `npm i -g @openartifactsai/cli`，供没有 Open Artifacts 插件的 agent 使用（见[其他 agent](#其他-agent)）。
 
-> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
 
 ## 安装
 

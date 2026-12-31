@@ -6,7 +6,7 @@ macOS 上的 Gemini 应用能连 MCP 服务器，但没有插件、hooks，也�
 服务器后，Gemini 就能把幻灯片、设计稿、白板、表格、数据看板、文档、网页和动画做成作品，作品的文件经 `Artifact`
 工具写入。（Antigravity 是另一个应用，有自己的[插件](../antigravity/README.md)。）
 
-> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
 
 ## 接入
 

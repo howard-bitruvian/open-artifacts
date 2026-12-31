@@ -7,7 +7,7 @@ a local MCP server. Gemini then makes decks, designs, boards, spreadsheets, dash
 artifacts, and writes their files through the `Artifact` tool. (Antigravity is another app, with a
 [plugin](../antigravity/README.md) of its own.)
 
-> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
 
 ## Set it up
 

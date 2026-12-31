@@ -13,7 +13,7 @@ This is an OpenCode plugin (`opencode-open-artifacts`). It is a full adapter (L3
 The plugin needs OpenCode 2. The native tools work with both 2.5.1 and 2.6.6. OpenCode 1 uses a different plugin API.
 Development builds of OpenCode 2 (`0.0.0-dev-…`) are recognized by their `opencode plugin add` command.
 
-> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
 
 ## OpenCode Desktop
 

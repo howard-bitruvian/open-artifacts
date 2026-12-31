@@ -4,7 +4,7 @@ For Google Antigravity (the `agy` CLI and the Antigravity app). Slide decks, des
 folders of files that open in one local page where you view, edit and comment: `/open-artifacts slides …`,
 `design …`, `whiteboard …`, `sheets …`, `data …`, `docs …`, `motion …` or `page …`. Needs Node.js 22.18+.
 
-> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
 
 ## Install
 

@@ -1068,9 +1068,11 @@ test('agents guide: text output includes anonymous-statistics disclosure while -
   assert.match(printed, /anonymous daily usage and official-template install counts/i);
   assert.match(printed, /counting starts after first notice; first daily report at earliest 24h later/);
   assert.match(printed, /open-artifacts statistics off/);
+  assert.match(printed, /"statistics": false in settings\.json/);
   assert.match(printed, /OPEN_ARTIFACTS_STATISTICS=off/);
   assert.match(printed, /DO_NOT_TRACK=1/);
   assert.match(printed, /https:\/\/github\.com\/openartifactsai\/open-artifacts\/blob\/main\/docs\/statistics\.md/);
+  assert.ok(printed.indexOf('Note: Open Artifacts sends anonymous') < printed.indexOf('\n1. '), 'disclosure appears upfront before step 1');
 
   const jsonOut: unknown[] = [];
   assert.equal(await agentsCommand('guide', { args: ['hermes', '--json'], out: (value) => jsonOut.push(value), personOnly: () => undefined, context: () => w.ctx }), 0);

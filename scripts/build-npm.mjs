@@ -41,6 +41,7 @@ import { fileURLToPath } from 'node:url';
 import { checkGui } from '../plugins/opencode/scripts/check-gui.mjs';
 import { relativeTsSpecifiers, rewriteDeclarationSpecifiers } from './declaration-specifiers.mjs';
 import { LEGACY_RUNTIME_FILES, legacyPackageField, toBridge } from './legacy-runtime.mjs';
+import { rewriteReadmeLinks } from './publish-plugin-repo.mjs';
 import { missingSkillVendorFiles } from './vendor-types.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -328,6 +329,8 @@ The \`open-artifacts\` command of [Open Artifacts](${REPOSITORY}): slide decks, 
 makes as folders of files, which you view, edit, comment on and export in one local page. Comments sent from the
 page come back to the agent. Needs Node.js 22.18 or later.
 
+> **Anonymous statistics:** Open Artifacts sends anonymous daily counts (no content, paths, prompts, or IDs) after showing a first-run notice and a 24-hour wait, plus official-template install counts (name and version). Turn off any time with \`open-artifacts statistics off\`, \`"statistics": false\` in \`settings.json\`, \`OPEN_ARTIFACTS_STATISTICS=off\`, or \`DO_NOT_TRACK=1\` — see [Anonymous statistics](${REPOSITORY}/blob/main/docs/statistics.md).
+
 \`\`\`bash
 npx @openartifactsai/cli artifact '{"action":"list","scope":"types"}'   # the Artifact tool from the command line
 npx @openartifactsai/cli mcp --harness <name>                           # a stdio MCP server for an agent app
@@ -376,6 +379,15 @@ function stageMediaProviders() {
   return published;
 }
 
+/** Rewrite relative repo links (`../../docs/…`, `../README.md`) in staged plugin READMEs for npmjs.com. */
+function rewriteStagedReadmes(out, files) {
+  for (const entry of files) {
+    if (!/^README(?:\.[^/]+)?\.md$/i.test(entry)) continue;
+    const file = join(out, entry);
+    if (existsSync(file)) writeFileSync(file, rewriteReadmeLinks(readFileSync(file, 'utf8')));
+  }
+}
+
 // ---------------------------------------------------------------- dsh-open-artifacts
 
 function stageDsh() {
@@ -392,6 +404,7 @@ function stageDsh() {
     if (!existsSync(join(source, entry))) fail(`plugins/dsh/${entry} is missing`);
     cpSync(join(source, entry), join(out, entry), { recursive: true });
   }
+  rewriteStagedReadmes(out, pkg.files);
   const { private: _private, devDependencies: _dev, scripts: _scripts, ...rest } = pkg;
   const published = { ...rest, files: [...pkg.files, legacyEntry, 'LICENSE'], ...common(pkg, 'plugins/dsh') };
   writeJson(join(out, 'package.json'), published);
@@ -411,6 +424,7 @@ function stagePi() {
     if (!existsSync(join(source, entry))) fail(`plugins/pi/${entry} is missing`);
     cpSync(join(source, entry), join(out, entry), { recursive: true });
   }
+  rewriteStagedReadmes(out, pkg.files);
   // The packages it imports are published with this release: one version for all of them.
   const version = readJson(join(ROOT, 'packages', 'daemon', 'package.json')).version;
   if (pkg.version !== version) fail(`plugins/pi is ${pkg.version}, the release is ${version}: raise its version too`);
@@ -434,6 +448,7 @@ function stageOmp() {
     if (!existsSync(join(source, entry))) fail(`plugins/omp/${entry} is missing`);
     cpSync(join(source, entry), join(out, entry), { recursive: true });
   }
+  rewriteStagedReadmes(out, pkg.files);
   // The packages it imports are published with this release: one version for all of them.
   const version = readJson(join(ROOT, 'packages', 'daemon', 'package.json')).version;
   if (pkg.version !== version) fail(`plugins/omp is ${pkg.version}, the release is ${version}: raise its version too`);
@@ -457,6 +472,7 @@ function stageOpencode() {
     if (!existsSync(join(source, entry))) fail(`plugins/opencode/${entry} is missing`);
     cpSync(join(source, entry), join(out, entry), { recursive: true });
   }
+  rewriteStagedReadmes(out, pkg.files);
   // The packages it imports are published with this release: one version for all of them.
   const version = readJson(join(ROOT, 'packages', 'daemon', 'package.json')).version;
   if (pkg.version !== version) fail(`plugins/opencode is ${pkg.version}, the release is ${version}: raise its version too`);
