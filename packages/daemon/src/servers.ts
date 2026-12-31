@@ -313,7 +313,7 @@ export class TypeServers {
    * ({@link answersByName}): `http://127.0.0.1:39119/sheets/x/` is `http://sheets.type.localhost:<port>/sheets/x/`.
    * Any other address, or another server's, comes back as it is.
    */
-  addressByName(typeId: string, address: string, port: string): string {
+  addressByName(typeId: string, address: string, port: string, key?: string): string {
     const s = this.byType.get(typeId);
     if (!s?.base || !this.answersByName(typeId)) return address;
     let url: URL;
@@ -323,7 +323,7 @@ export class TypeServers {
       return address;
     }
     if (url.origin !== new URL(s.base).origin) return address;
-    url.host = new URL(localTypeOrigin(typeId, port)).host;
+    url.host = new URL(localTypeOrigin(typeId, port, key)).host;
     return url.href;
   }
 
@@ -361,7 +361,7 @@ export class TypeServers {
   }
 
   /** The artifact's page (absolute addresses): a URL template filled in, or `/__open-artifacts/open` asked of the server. */
-  async open(type: TypeInfo, record: Pick<OpenRequest, 'id' | 'workspaceDirectory'> & { root: string; title: string }, context: { lang?: string; shell: string; ownerOrigins?: OpenRequest['ownerOrigins'] }): Promise<{ url: string; page_url: string }> {
+  async open(type: TypeInfo, record: Pick<OpenRequest, 'id' | 'workspaceDirectory'> & { root: string; title: string }, context: { lang?: string; shell: string; ownerOrigins?: OpenRequest['ownerOrigins']; localKeys?: OpenRequest['localKeys'] }): Promise<{ url: string; page_url: string }> {
     const entry = remoteEntry(type);
     if (entry.kind === 'url' && !entry.open) {
       const url = fillTemplate(entry.url, { id: record.id, lang: context.lang, root: record.root });
@@ -379,6 +379,7 @@ export class TypeServers {
       id: record.id, root: record.root, title: record.title, lang: context.lang || 'en',
       shell: context.shell, viewer: context.shell + shellPath(record.id),
       ...(entry.kind === 'server' && context.ownerOrigins ? { ownerOrigins: context.ownerOrigins } : {}),
+      ...(entry.kind === 'server' && context.localKeys ? { localKeys: context.localKeys } : {}),
       ...(record.workspaceDirectory ? { workspaceDirectory: record.workspaceDirectory } : {}),
       // The same address after a restart, so a page left open saves again by itself. Another version of Open Artifacts
       // or of the type is another address: that page's own code is out of date, and its Shell asks to load it again.

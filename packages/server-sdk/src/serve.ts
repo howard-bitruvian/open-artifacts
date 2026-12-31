@@ -564,6 +564,7 @@ export class TypeServer {
   private readonly idleMs: number;
   private readonly byId = new Map<string, Mounted>();
   private readonly ownerFrames = new Map<string, { shell: string; content: string; outer: string }>();
+  private readonly localFrameKeys = new Map<string, { type?: string; frame?: string }>();
   private readonly byPage = new Map<string, Mounted>();
   private readonly mounting = new Map<string, Promise<Mounted>>();
   /** The addresses of pages the daemon closed: an artifact opened again gets a new one, so a page from before says it ended. */
@@ -696,7 +697,8 @@ export class TypeServer {
     const port = typeHostOf(host)?.port ?? artifactHostOf(host)?.port;
     if (port === '0') return this.ownerFrames.get(id) ?? null;
     if (port === undefined || port === String(this.port)) return null;
-    return { shell: localTypeOrigin(this.type, port), content: localArtifactOrigin(id, port) };
+    const keys = this.localFrameKeys.get(id);
+    return { shell: localTypeOrigin(this.type, port, keys?.type), content: localArtifactOrigin(id, port, keys?.frame) };
   }
 
   /** The mounted site whose own origin a request is on, or null when it is not on one. */
@@ -818,6 +820,7 @@ export class TypeServer {
     if (!entry) return false;
     this.byId.delete(id);
     this.ownerFrames.delete(id);
+    this.localFrameKeys.delete(id);
     this.byPage.delete(entry.page);
     try {
       const file = join(entry.root, STATE_FILE);
@@ -970,10 +973,13 @@ export class TypeServer {
       return sendJson(res, 200, withLegacyMarker(health));
     }
     if (path === TYPE_SERVER_ROUTES.open && !get) {
-      const { ownerOrigins, shell } = body as Partial<OpenRequest>;
+      const { ownerOrigins, localKeys, shell } = body as Partial<OpenRequest>;
       const entry = await this.open(body as Partial<OpenRequest>);
       if (ownerOrigins?.content && shell && this.options.localNames) {
         this.ownerFrames.set(entry.id, { shell: ownerOrigins.editor, content: ownerOrigins.content, outer: shell });
+      }
+      if (localKeys && this.options.localNames) {
+        this.localFrameKeys.set(entry.id, localKeys);
       }
       const page = `${this.origin}${entry.page}`;
       const result: OpenResult = { url: page, page_url: page };

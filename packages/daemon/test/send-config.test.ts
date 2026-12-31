@@ -325,6 +325,31 @@ test('send tokens: concurrent drop during async keychain refresh wins cleanly an
   assert.equal(memory.kept.size, 0, 'dropped target and stale refresh leave zero keys in store');
 });
 
+test('send tokens: KeyKeeper.settle() migrates pre-existing plaintext send-tokens.json into OS key store on startup', async () => {
+  const file = join(dir, 'tokens-upgrade.json');
+  // Simulate pre-upgrade plaintext send-tokens.json written before OS key store routing existed
+  const legacy = new SendTokenStore({ file });
+  legacy.set('feishu', tokens({ accessToken: 'legacy-plain-access-token', refreshToken: 'legacy-plain-refresh-token' }));
+  assert.ok(readFileSync(file, 'utf8').includes('legacy-plain-access-token'), 'pre-upgrade file has plaintext token');
+
+  const memory = memoryStore();
+  const keeper = new KeyKeeper({
+    storage: () => 'system',
+    store: () => memory.store,
+    files: () => [{ path: file, kind: 'sendTokens' }],
+  });
+  await keeper.settle();
+
+  const migrated = readFileSync(file, 'utf8');
+  assert.ok(!migrated.includes('legacy-plain-access-token'), 'plaintext accessToken migrated off disk');
+  assert.ok(!migrated.includes('legacy-plain-refresh-token'), 'plaintext refreshToken migrated off disk');
+  assert.match(migrated, /"accessToken":\s*"oskey:/);
+  assert.match(migrated, /"refreshToken":\s*"oskey:/);
+
+  const store = new SendTokenStore({ file, keys: keeper });
+  assert.equal(await store.token('feishu', { label: 'Feishu', refresh: async () => { throw new Error('no refresh'); } }), 'legacy-plain-access-token');
+});
+
 // ---- records --------------------------------------------------------------------------------------------------------
 
 test('records: one per target and part, gone with their target or their artifact', () => {
