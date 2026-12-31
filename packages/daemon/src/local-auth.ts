@@ -257,7 +257,9 @@ ${retry ? '<p role=alert id=problem>' + w.warning + '</p>' : ''}<button>${w.butt
     if (req.method === 'POST') {
       const origin = req.headers.origin;
       const site = req.headers['sec-fetch-site'];
-      if ((origin !== undefined && !ownOrigin(origin)) || (site !== undefined && site !== 'same-origin' && site !== 'none')) {
+      const originValid = origin !== undefined && ownOrigin(origin);
+      const siteValid = site === 'same-origin';
+      if ((origin !== undefined && !originValid) || (site !== undefined && !siteValid) || (!originValid && !siteValid)) {
         req.resume();
         res.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }).end('Forbidden');
         return;
