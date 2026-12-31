@@ -15,7 +15,7 @@
  *      local unlock page (`POST /__open-artifacts/auth`), rate-limited to 5 failed attempts.
  */
 
-import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const LOCAL_AUTH_PATH = '/__open-artifacts/auth';
@@ -91,13 +91,26 @@ function readFormBody(req: IncomingMessage): Promise<string> {
 
 export class LocalAuth {
   private readonly secret: string;
+  private readonly frameSecret: Buffer;
   private readonly tickets = new Map<string, { next: string; until: number }>();
   private code: { key: string; until: number; tries: number } | null = null;
   private readonly now: () => number;
 
   constructor(options: { now?: () => number } = {}) {
     this.secret = randomBytes(32).toString('base64url');
+    this.frameSecret = randomBytes(32);
     this.now = options.now ?? Date.now;
+  }
+
+  /** Per-boot capability key (16 hex chars) embedded in `<id>--<key>.frame.localhost` or `<label>--<key>.type.localhost`. */
+  frameKey(kind: 'frame' | 'type', idOrLabel: string): string {
+    return createHmac('sha256', this.frameSecret).update(`${kind}:${idOrLabel}`).digest('hex').slice(0, 16);
+  }
+
+  /** Constant-time verification of a per-boot named-origin capability key. */
+  verifyFrameKey(kind: 'frame' | 'type', idOrLabel: string, key: string | undefined): boolean {
+    if (!key || typeof key !== 'string') return false;
+    return safeTokenEqual(key, this.frameKey(kind, idOrLabel));
   }
 
   /** `Set-Cookie` header value for an authenticated local browser session (host-only, HttpOnly, SameSite=Strict). */

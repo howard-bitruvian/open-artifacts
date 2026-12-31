@@ -133,7 +133,7 @@ export interface EmbedOriginsInput {
    * The local type servers running now, by type: their base address, and whether they answer by name through the
    * daemon's port (`<label>.type.localhost:<port>` for their pages, `<id>.frame.localhost:<port>` for artifacts').
    */
-  running: Array<{ type: string; base: string; named?: boolean }>;
+  running: Array<{ type: string; base: string; named?: boolean; typeKey?: string }>;
 }
 
 /** The `embed.origins` answer for a daemon in this state. */
@@ -162,7 +162,7 @@ export function embedOrigins(input: EmbedOriginsInput): EmbedOriginsResult {
     if (isLoopbackOrigin(origin) && port) add({ pattern: `http://*.frame.localhost:${port}`, kind: 'frame', type: server.type, remote: false });
     // The same pages by name on the daemon's port, where the Shell frames them.
     if (server.named) {
-      add({ origin: localTypeOrigin(server.type, String(input.port)), kind: 'server', type: server.type, remote: false });
+      add({ origin: localTypeOrigin(server.type, String(input.port), server.typeKey), kind: 'server', type: server.type, remote: false });
       add({ pattern: `http://*.frame.localhost:${input.port}`, kind: 'frame', type: server.type, remote: false });
     }
   }

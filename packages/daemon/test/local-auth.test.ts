@@ -307,7 +307,10 @@ test('named frame and type-server routes refuse cross-origin web requests and pr
   const d2 = await startDaemon({ port: 0, quiet: true, builtinTypesDir: null });
   try {
     const record = d2.store.create({ type: 'local-auth-note', title: 'My Note', root });
-    const frameHost = `${record.id}.frame.localhost:${d2.port}`;
+    const bareHost = `${record.id}.frame.localhost:${d2.port}`;
+    const wrongKeyHost = `${record.id}--0000000000000000.frame.localhost:${d2.port}`;
+    const frameHost = new URL(d2.frameOrigin(record.id)).host;
+    assert.match(frameHost, new RegExp(`^${record.id}--[0-9a-f]{16}\\.frame\\.localhost:${d2.port}$`));
     const sendOnD2 = (host: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> =>
       new Promise((done, fail) => {
         const req = httpRequest(`${d2.origin}${path}`, { headers: { Host: host, ...headers } }, (res) => {
@@ -319,6 +322,19 @@ test('named frame and type-server routes refuse cross-origin web requests and pr
         req.end();
       });
 
+    // Unauthenticated local process (no cookie, no token, no headers) cannot read bare or wrong-key frame/type hosts
+    for (const badHost of [bareHost, wrongKeyHost]) {
+      const noHeaders = await sendOnD2(badHost, '/_root/secret.txt');
+      assert.equal(noHeaders.status, 401, `bare/wrong-key host ${badHost} must return 401`);
+      assert.ok(!noHeaders.body.includes('artifact-body'));
+      const rootPage = await sendOnD2(badHost, '/');
+      assert.equal(rootPage.status, 401);
+    }
+    const bareType = await sendNamed(`slides.type.localhost:${daemon.port}`, '/');
+    assert.equal(bareType.status, 401);
+    const wrongKeyType = await sendNamed(`slides--0000000000000000.type.localhost:${daemon.port}`, '/');
+    assert.equal(wrongKeyType.status, 401);
+
     // Cross-origin web requests to *.frame.localhost or *.type.localhost are refused (403)
     const crossOriginFrame = await sendOnD2(frameHost, '/_root/secret.txt', { Origin: 'https://evil.example' });
     assert.equal(crossOriginFrame.status, 403);
@@ -327,18 +343,18 @@ test('named frame and type-server routes refuse cross-origin web requests and pr
     const crossOriginType = await sendNamed(`slides.type.localhost:${daemon.port}`, '/', { Origin: 'https://evil.example' });
     assert.equal(crossOriginType.status, 403);
 
-    // Cross-site subresource fetch of static /_root/ is refused (403)
+    // Cross-site subresource fetch of static /_root/ is refused (403) even with the capability host
     const crossSiteRoot = await sendOnD2(frameHost, '/_root/secret.txt', { 'Sec-Fetch-Site': 'cross-site' });
     assert.equal(crossSiteRoot.status, 403);
     assert.ok(!crossSiteRoot.body.includes('artifact-body'));
 
-    // Same-origin iframe fetch of /_root/ works and carries Cross-Origin-Resource-Policy: same-origin
+    // Same-origin iframe fetch of /_root/ on the capability host works and carries Cross-Origin-Resource-Policy: same-origin
     const sameOriginRoot = await sendOnD2(frameHost, '/_root/secret.txt', { 'Sec-Fetch-Site': 'same-origin' });
     assert.equal(sameOriginRoot.status, 200);
     assert.equal(sameOriginRoot.body, 'artifact-body');
     assert.equal(sameOriginRoot.headers['cross-origin-resource-policy'], 'same-origin');
 
-    // Outer iframe navigation from 127.0.0.1 Shell (Sec-Fetch-Site: cross-site on /) still loads
+    // Outer iframe navigation from 127.0.0.1 Shell (Sec-Fetch-Site: cross-site on /) still loads with capability host
     const iframeNav = await sendOnD2(frameHost, '/', { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'iframe' });
     assert.equal(iframeNav.status, 200);
   } finally {

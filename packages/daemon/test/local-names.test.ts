@@ -135,7 +135,13 @@ async function boot(id: string, host = `127.0.0.1:${daemon.port}`): Promise<Shel
 
 describe('names on the daemon port', () => {
   let id = '';
-  const name = (port: number | string = daemon.port): string => `named.type.localhost:${port}`;
+  const typeKey = (): string => daemon.typeOriginKey('named');
+  const name = (port: number | string = daemon.port): string => `named--${typeKey()}.type.localhost${port ? `:${port}` : ''}`;
+  const frameHostOf = (artifactId: string, port: number | string = daemon.port): string => {
+    const u = new URL(daemon.frameOrigin(artifactId));
+    u.port = String(port);
+    return u.host;
+  };
 
   before(async () => {
     id = await create('named', 'Named');
@@ -143,23 +149,26 @@ describe('names on the daemon port', () => {
 
   test("a server that answers by name gets its pages' addresses on the daemon's port", async () => {
     const opened = await boot(id);
-    assert.equal(opened.page, `${localTypeOrigin('named', String(daemon.port))}/editor/${id}/?shell=${encodeURIComponent(`http://127.0.0.1:${daemon.port}`)}`);
-    assert.equal(opened.pageUrl, `${localTypeOrigin('named', String(daemon.port))}/editor/${id}/`);
+    assert.equal(opened.page, `${localTypeOrigin('named', String(daemon.port), typeKey())}/editor/${id}/?shell=${encodeURIComponent(`http://127.0.0.1:${daemon.port}`)}`);
+    assert.equal(opened.pageUrl, `${localTypeOrigin('named', String(daemon.port), typeKey())}/editor/${id}/`);
     // Behind a forward the Shell is on another port: its addresses are too, and the server registers that Shell.
     const forwarded = await boot(id, '127.0.0.1:4801');
-    assert.equal(forwarded.page, `http://named.type.localhost:4801/editor/${id}/?shell=${encodeURIComponent('http://127.0.0.1:4801')}`);
-    assert.equal(forwarded.pageUrl, `http://named.type.localhost:4801/editor/${id}/`);
+    assert.equal(forwarded.page, `http://${name(4801)}/editor/${id}/?shell=${encodeURIComponent('http://127.0.0.1:4801')}`);
+    assert.equal(forwarded.pageUrl, `http://${name(4801)}/editor/${id}/`);
     assert.ok(daemon.servers.answersByName('named'));
   });
 
   test('requests on the name reach the server as they came, on any port', async () => {
-    const answer = await send(name(4801), '/echo/x?y=1', { method: 'POST', headers: { Origin: 'http://named.type.localhost:4801', 'Content-Type': 'text/plain' }, body: 'hello' });
+    const answer = await send(name(4801), '/echo/x?y=1', { method: 'POST', headers: { Origin: `http://${name(4801)}`, 'Content-Type': 'text/plain' }, body: 'hello' });
     assert.equal(answer.status, 200, answer.body);
     const seen = json<{ method: string; url: string; host: string; origin: string; body: string }>(answer);
-    assert.deepEqual([seen.method, seen.url, seen.host, seen.origin, seen.body], ['POST', '/echo/x?y=1', 'named.type.localhost:4801', 'http://named.type.localhost:4801', 'hello']);
-    const bare = json<{ host: string }>(await send('named.type.localhost', '/echo'));
-    assert.equal(bare.host, 'named.type.localhost', 'no port (a forward on port 80)');
-    assert.equal(json<{ host: string }>(await send('NAMED.Type.LocalHost:4801', '/echo')).host, 'NAMED.Type.LocalHost:4801');
+    assert.deepEqual([seen.method, seen.url, seen.host, seen.origin, seen.body], ['POST', '/echo/x?y=1', name(4801), `http://${name(4801)}`, 'hello']);
+    const bare = json<{ host: string }>(await send(name(''), '/echo'));
+    assert.equal(bare.host, name(''), 'no port (a forward on port 80)');
+    const upper = `NAMED--${typeKey().toUpperCase()}.Type.LocalHost:4801`;
+    assert.equal(json<{ host: string }>(await send(upper, '/echo')).host, upper);
+    // Unkeyed host without auth is refused (401)
+    assert.equal((await send(`named.type.localhost:${daemon.port}`, '/echo')).status, 401);
   });
 
   test("never one of the daemon's routes, nor the server's own", async () => {
@@ -182,17 +191,17 @@ describe('names on the daemon port', () => {
     assert.match(opened.page ?? '', /^http:\/\/127\.0\.0\.1:\d+\/editor\//);
     assert.notEqual(new URL(opened.page!).port, String(daemon.port));
     assert.equal(daemon.servers.answersByName('plainsrv'), false);
-    assert.equal((await send(`plainsrv.type.localhost:${daemon.port}`, '/echo')).status, 404);
-    assert.equal((await send(`nothing.type.localhost:${daemon.port}`, '/echo')).status, 404);
+    assert.equal((await send(`plainsrv--${daemon.typeOriginKey('plainsrv')}.type.localhost:${daemon.port}`, '/echo')).status, 404);
+    assert.equal((await send(`nothing--${daemon.typeOriginKey('nothing')}.type.localhost:${daemon.port}`, '/echo')).status, 404);
     // The artifact's own host is not passed on to it either.
-    assert.equal((await send(`${plain}.frame.localhost:${daemon.port}`, '/echo')).status, 404);
+    assert.equal((await send(frameHostOf(plain), '/echo')).status, 404);
   });
 
   test("an artifact's own origin reaches its type's server", async () => {
-    const answer = await send(`${id}.frame.localhost:4801`, '/echo');
+    const answer = await send(frameHostOf(id, 4801), '/echo');
     assert.equal(answer.status, 200, answer.body);
-    assert.equal(json<{ host: string }>(answer).host, `${id}.frame.localhost:4801`);
-    assert.equal((await send(`art_nothere.frame.localhost:4801`, '/echo')).status, 404);
+    assert.equal(json<{ host: string }>(answer).host, frameHostOf(id, 4801));
+    assert.equal((await send(frameHostOf('art_nothere', 4801), '/echo')).status, 404);
   });
 
   test('answers stream as they come', async () => {
@@ -241,12 +250,13 @@ describe('names on the daemon port', () => {
   test('a WebSocket is joined once the server accepts it', async () => {
     const ok = await upgrade(name(4801), '/ws', 'ping');
     assert.equal(ok.status, 101);
-    assert.equal(ok.headers['x-host'], 'named.type.localhost:4801');
+    assert.equal(ok.headers['x-host'], name(4801));
     assert.equal(ok.echo, 'ping');
     const refused = await upgrade(name(), '/no-ws', 'GET /echo HTTP/1.1\r\nHost: x\r\n\r\n');
     assert.equal(refused.status, 403, 'the refusal comes back, and nothing sent after it is read as a request');
     assert.equal((await upgrade(name(), '/__open-artifacts/health', 'x')).status, 404);
-    assert.equal((await upgrade('nothing.type.localhost', '/ws', 'x')).status, 404);
+    assert.equal((await upgrade(`nothing--${daemon.typeOriginKey('nothing')}.type.localhost`, '/ws', 'x')).status, 404);
+    assert.equal((await upgrade('named.type.localhost', '/ws', 'x')).status, 401);
   });
 
   test('a server that went idle starts again when its name is asked', async () => {
@@ -278,7 +288,9 @@ describe('a forward that gives the daemon another port', () => {
       send(host, '/api/open-artifacts.artifacts.preview', { method: 'POST', headers: { Origin: origin, Cookie: daemon.localBrowserCookie(), 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) });
     const own = await at('127.0.0.1:4801', 'http://127.0.0.1:4801');
     assert.equal(own.status, 200, own.body);
-    assert.equal(json<{ page_url: string }>(own).page_url, `http://${id}.frame.localhost:4801/`);
+    const expectedOrigin = new URL(daemon.frameOrigin(id));
+    expectedOrigin.port = '4801';
+    assert.equal(json<{ page_url: string }>(own).page_url, `${expectedOrigin.origin}/`);
     assert.equal((await at('127.0.0.1:4801', 'http://127.0.0.1:4802')).status, 403);
     assert.equal((await at('127.0.0.1:4801', 'http://localhost:4801')).status, 403);
     // A name that is not this computer's is refused before anything else (DNS rebinding).
@@ -287,7 +299,9 @@ describe('a forward that gives the daemon another port', () => {
 
   test("a static entry's page on another port, and its Shell when visited as a page", async () => {
     const id = await create('plainpage', 'Static elsewhere');
-    const host = `${id}.frame.localhost:4801`;
+    const u = new URL(daemon.frameOrigin(id));
+    u.port = '4801';
+    const host = u.host;
     const page = await send(host, '/', { headers: { 'Sec-Fetch-Dest': 'iframe' } });
     assert.equal(page.status, 200);
     assert.match(page.body, /static page/);

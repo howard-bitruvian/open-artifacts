@@ -258,9 +258,11 @@ describe('pack, install, --as, update, uninstall', () => {
     const made = await tool({ action: 'publish', type_url: 'open-artifacts://type/kit', title: 'Policy' });
     const opened = await post(R.open, { id: artifactIdOf(String(made.url)), host: false }, { headers: token() });
     assert.equal(opened.status, 200, JSON.stringify(opened.body));
-    // The page frame-host serves on the artifact's own origin (`<id>.frame.localhost`), not its outer page.
+    // The page frame-host serves on the artifact's own origin (`<id>--<key>.frame.localhost`), not its outer page.
     const port = Number(new URL(String(opened.body.page)).port);
-    const res = await get(port, '/_f/x/', { Host: `${artifactIdOf(String(made.url))}.frame.localhost:${port}` });
+    const frameHost = new URL(daemon.frameOrigin(artifactIdOf(String(made.url))!));
+    frameHost.port = String(port);
+    const res = await get(port, '/_f/x/', { Host: frameHost.host });
     assert.equal(res.status, 200);
     assert.equal(res.headers['content-security-policy'], installedTypeCsp(NETWORK));
   });
@@ -407,7 +409,7 @@ describe('static types: the policy, the archive, import', () => {
     localUrl = String((await tool({ action: 'publish', type_url: 'open-artifacts://type/plain-local', title: 'Local plain' })).url);
   });
 
-  const page = (url: string, path = '/') => get(daemon.port, path, { Host: `${artifactIdOf(url)}.frame.localhost:${daemon.port}` });
+  const page = (url: string, path = '/') => get(daemon.port, path, { Host: new URL(daemon.frameOrigin(artifactIdOf(url)!)).host });
 
   test("an installed static type's page and files carry the policy; a local one's do not", async () => {
     const installed = await page(installedUrl);

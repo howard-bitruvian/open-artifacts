@@ -128,7 +128,7 @@ describe('workspace confinement: a daemon run with workspaceFoldersOnly', { skip
     assert.ok(!JSON.stringify(read).includes(SECRET), `a read through a link returns nothing from outside: ${JSON.stringify(read).slice(0, 400)}`);
     assert.match(String(read.files.find((f: { path: string }) => f.path === 'index.html')?.content), /Mine/);
 
-    const host = `${idOf(made.url)}.frame.localhost:${daemon.port}`;
+    const host = new URL(daemon.frameOrigin(idOf(made.url))).host;
     const page = await getAs(daemon.port, host, '/_root/index.html');
     assert.equal(page.status, 200);
     assert.match(page.body, /Mine/);
@@ -209,7 +209,7 @@ describe('workspace confinement: a daemon run with workspaceFoldersOnly', { skip
   });
 
   it('(f) a replaced workspace: its artifacts are refused and not served', async (t) => {
-    const host = `${idOf(note.url)}.frame.localhost:${daemon.port}`;
+    const host = new URL(daemon.frameOrigin(idOf(note.url))).host;
     assert.equal((await getAs(daemon.port, host, '/_root/index.html')).status, 200);
     try {
       fs.renameSync(workspace, `${workspace}-moved`);

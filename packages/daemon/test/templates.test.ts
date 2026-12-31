@@ -339,7 +339,7 @@ describe('making an artifact with a template', () => {
     assert.ok((board.notes as string[]).some((n) => /scripts in its artboards run restricted: they reach only its own origin and Google Fonts, https:\/\/cdn\.example\.com/.test(n)), JSON.stringify(board.notes));
     assert.equal((await tool({ action: 'read', url: board.url })).third_party_notice, TEMPLATE_CONTENT_NOTICE);
     const shell = await fetch(`${daemon.origin}/a/${rec.id}`, { headers: { cookie: daemon.localBrowserCookie() } });
-    assert.match(shell.headers.get('content-security-policy') ?? '', /^frame-src http:\/\/design\.type\.localhost:\d+$/, 'the editor’s frame goes nowhere else');
+    assert.match(shell.headers.get('content-security-policy') ?? '', /^frame-src http:\/\/design--[0-9a-f]{16}\.type\.localhost:\d+$/, 'the editor’s frame goes nowhere else');
     assert.equal(record(artifactIdOf(String((await make('slides')).url))!).restricted, undefined, 'a deck brings no script');
   });
 

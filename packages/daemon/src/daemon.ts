@@ -240,7 +240,7 @@ import { ensureDir, expandHome, files, homeResolution, inside, openArtifactsHome
 import { ACTION_CALL_MS, TypeServers } from './servers.ts';
 import { proxyRequest, proxyUpgrade, type ProxyTarget } from './local-proxy.ts';
 import { OwnerAccess, type OwnerOptions } from './owner-access.ts';
-import { artifactHostOf, localTypeOrigin, loopbackHostPort, retargetLocalName, typeHostOf } from '@openartifactsai/protocol/local-names';
+import { artifactHostOf, localArtifactOrigin, localTypeOrigin, loopbackHostPort, retargetLocalName, typeHostLabel, typeHostOf } from '@openartifactsai/protocol/local-names';
 import { badModeVariable, nodeChildren } from './node-children.ts';
 import { readPreset, type CloudPreset } from './preset.ts';
 import { ReleaseGuard, releaseView, writeMarkerRelease } from './release-guard.ts';
@@ -1754,7 +1754,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
         port: this.port,
         // Every installed, enabled type (any workspace's are not known here: the global and built-in ones).
         types: this.types.list().filter((t) => t.enabled).map((t) => ({ id: t.id, entry: t.entry })),
-        running: this.servers.running(),
+        running: this.servers.running().map((s) => (s.named ? { ...s, typeKey: this.typeOriginKey(s.type) } : s)),
       }),
     );
     // A view loads the local Shell, also for an artifact edited on its site.
@@ -2294,6 +2294,16 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     }
   }
 
+  /** Whether a request on `<id>.frame.localhost` or `<label>.type.localhost` is authorized (per-boot capability host key, bearer token, browser session, or remote HTTPS owner access). */
+  private namedAuthorized(req: IncomingMessage): boolean {
+    if (this.ownerRequests.has(req) || this.hasToken(req) || this.hasBrowserSession(req)) return true;
+    const typeHost = typeHostOf(req.headers.host);
+    if (typeHost) return this.localAuth.verifyFrameKey('type', typeHost.label, typeHost.key);
+    const artHost = artifactHostOf(req.headers.host);
+    if (artHost) return this.localAuth.verifyFrameKey('frame', artHost.id, artHost.key);
+    return false;
+  }
+
   /**
    * A request on an artifact's or a type server's name: a static entry, or passed to the type's server as it came.
    * Never one of the daemon's own routes.
@@ -2304,6 +2314,11 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     if (!this.namedOriginOk(req)) {
       req.resume();
       res.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }).end('Forbidden');
+      return;
+    }
+    if (!this.namedAuthorized(req)) {
+      req.resume();
+      res.writeHead(401, { 'Cache-Control': 'no-store', 'WWW-Authenticate': 'Bearer', 'Content-Type': 'text/plain; charset=utf-8' }).end('Unauthorized');
       return;
     }
     const target = await this.namedTarget(req.headers.host);
@@ -2323,6 +2338,10 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
       return;
     }
+    if (!this.namedAuthorized(req)) {
+      socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
     const target = isLoopback(req.socket.remoteAddress) || this.ownerRequests.has(req) ? await this.namedTarget(req.headers.host).catch(() => null) : null;
     if (!target || target === 'static') {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
@@ -2333,9 +2352,14 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     proxyUpgrade(req, socket, head, target);
   }
 
-  /** A static entry's origin. */
+  /** Per-boot capability key for a type server's named origin (`<label>--<key>.type.localhost`). */
+  typeOriginKey(typeId: string): string {
+    return this.localAuth.frameKey('type', typeHostLabel(typeId));
+  }
+
+  /** A static entry's capability-keyed origin (`http://<id>--<key>.frame.localhost:<port>`). */
   frameOrigin(id: string): string {
-    return `http://${id}.frame.localhost:${this.port}`;
+    return localArtifactOrigin(id, String(this.port), this.localAuth.frameKey('frame', id));
   }
 
   private originOk(req: IncomingMessage): boolean {
@@ -2962,9 +2986,9 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     const port = this.portOf(req);
     const type = this.typeOf(record);
     const policy = restrictedStatic(type)
-      ? this.ownerRequests.has(req) ? `frame-src ${new URL(await this.ownerAccess.address(this.frameOrigin(id))).origin}` : `frame-src http://*.frame.localhost${port ? `:${port}` : ''}`
+      ? this.ownerRequests.has(req) ? `frame-src ${new URL(await this.ownerAccess.address(localArtifactOrigin(id, String(this.port)))).origin}` : `frame-src http://*.frame.localhost${port ? `:${port}` : ''}`
       : record.restricted && type?.entry?.kind === 'server' && type.runtime !== 'frame'
-        ? `frame-src ${this.ownerRequests.has(req) ? new URL(await this.ownerAccess.address(localTypeOrigin(type.id, String(this.port)))).origin : this.editorsByName ? localTypeOrigin(type.id, port) : 'http://127.0.0.1:*'}`
+        ? `frame-src ${this.ownerRequests.has(req) ? new URL(await this.ownerAccess.address(localTypeOrigin(type.id, String(this.port)))).origin : this.editorsByName ? localTypeOrigin(type.id, port, this.typeOriginKey(type.id)) : 'http://127.0.0.1:*'}`
         : null;
     const authHeaders: Record<string, string> = validEmbedView && !this.hasBrowserSession(req) && !this.ownerRequests.has(req)
       ? { 'Set-Cookie': this.localAuth.setCookieHeader() }
@@ -4244,16 +4268,19 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     } else {
       const remoteBrowser = !!context.shell && context.shell === this.ownerAccess.origin;
       const frame = type.runtime === 'frame';
+      const typeKey = kind === 'server' && !remoteBrowser ? this.typeOriginKey(type.id) : undefined;
+      const frameKey = !remoteBrowser ? this.localAuth.frameKey('frame', record.id) : undefined;
       const ownerOrigins = remoteBrowser && kind === 'server' ? {
         editor: new URL(await this.ownerAccess.address(localTypeOrigin(type.id, String(this.port)), frame)).origin,
-        ...(frame ? { content: new URL(await this.ownerAccess.address(this.frameOrigin(record.id))).origin } : {}),
+        ...(frame ? { content: new URL(await this.ownerAccess.address(localArtifactOrigin(record.id, String(this.port)))).origin } : {}),
       } : undefined;
-      const got = await this.servers.open(type, record, { ...(context.lang ? { lang: context.lang } : {}), shell: context.shell ?? this.origin, ownerOrigins });
+      const localKeys = kind === 'server' && !remoteBrowser ? { ...(typeKey ? { type: typeKey } : {}), ...(frameKey ? { frame: frameKey } : {}) } : undefined;
+      const got = await this.servers.open(type, record, { ...(context.lang ? { lang: context.lang } : {}), shell: context.shell ?? this.origin, ownerOrigins, localKeys });
       if (remoteBrowser && kind === 'server' && !this.servers.answersByName(type.id)) {
         throw new OpenArtifactsError('unsupported', 'This editor needs a local browser. Its server does not support named addresses.');
       }
       // By name on the daemon's port when the server answers so: one forwarded port reaches every type's pages.
-      const named = (address: string): string => (this.editorsByName || remoteBrowser ? this.servers.addressByName(type.id, address, String(this.port)) : address);
+      const named = (address: string): string => (this.editorsByName || remoteBrowser ? this.servers.addressByName(type.id, address, String(this.port), typeKey) : address);
       out = { kind, page: named(got.url), page_url: named(got.page_url) };
       if (remoteBrowser) {
         for (const address of [out.page, out.page_url]) {
