@@ -260,10 +260,11 @@ Pictures that were uploaded by then stay on the site, and the next send uses the
 
 ## What stays on this computer
 
-- **Keys** are in this computer's own key store when it has one (the keychain on a Mac), and `send.json` in the Open
-  Artifacts home folder (`~/.agents/open-artifacts`) names them; else they are in that file
-  ([where your keys are kept](settings.md#where-your-keys-are-kept)). **Sign-ins** are in `send-tokens.json`. Only your
-  user account may read these files. Settings shows at most the last four characters of a key.
+- **Keys and sign-in tokens** are in this computer's own key store when it has one (the keychain on a Mac), and
+  `send.json` and `send-tokens.json` in the Open Artifacts home folder (`~/.agents/open-artifacts`) hold references to
+  them; when `keyStorage` is `file` or no key store is available they fall back to those files
+  ([where your keys are kept](settings.md#where-your-keys-are-kept)). Only your user account may read these files.
+  Settings shows at most the last four characters of a key.
 - You can write `${NAME}` in place of a key: it is then read from that environment variable and not kept here.
 - **What was sent**, for the next update, is in `send/`: the title, what you filled in and the doc's id at the service. It
   is not in the artifact's folder, so it does not go along when you share or pack that. After a send that failed, the

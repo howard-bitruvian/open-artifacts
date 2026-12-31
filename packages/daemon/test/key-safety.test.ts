@@ -165,8 +165,9 @@ test('a key store that does not give the key: the source fails and says what to 
   const asked = memory.state.asked.length;
   const check = DOCTOR_CHECKS.find((c) => c.id === 'keys')!;
   const found = [await check.run({ home: files.settings(), harness: null, session: null, workspace: null, env: {}, daemon: async () => state })].flat();
-  assert.deepEqual(found.map((f) => f.status), ['warn', 'ok']);
+  assert.deepEqual(found.map((f) => f.status), ['warn', 'ok', 'ok']);
   assert.match(found[0]!.message, /model and media sources.*locked/);
+  assert.match(found[2]!.message, /Sign-in tokens of send targets/);
   assert.equal(memory.state.asked.length, asked);
   // Entered again, it works.
   memory.state.broken = null;

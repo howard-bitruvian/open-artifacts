@@ -220,7 +220,11 @@ export class SendService {
     this.#keys = options.keys ?? new KeyKeeper();
     this.#limits = { ...LIMITS, ...options.limits };
     this.#env = options.env ?? process.env;
-    this.#tokens = new SendTokenStore({ ...(options.files?.tokens ? { file: options.files.tokens } : {}), secret: (token) => this.#scrub.learn(token) });
+    this.#tokens = new SendTokenStore({
+      ...(options.files?.tokens ? { file: options.files.tokens } : {}),
+      keys: this.#keys,
+      secret: (token) => this.#scrub.learn(token),
+    });
     this.#records = new SendRecords(options.files?.records);
     this.#uploads = new SendUploads({ ...(options.tmpRoot ? { tmpRoot: options.tmpRoot } : {}), keepMs: this.#limits.uploadMs });
     this.#signIns = new SendSignIns(this.#limits.signInMs);
@@ -264,7 +268,9 @@ export class SendService {
   /** Adds a target or changes one. */
   async set(request: Partial<SendSetRequest>): Promise<{ list: SendListResponse; said: string }> {
     const { path } = this.#file();
-    await this.#load(sendTargetOf(readSend(path), sendTargetName(request.name)));
+    const existingName = sendTargetName(request.name);
+    await this.#load(sendTargetOf(readSend(path), existingName));
+    await this.#tokens.load(existingName);
     let signedOut: boolean | undefined;
     const { name, target, before, said } = await this.#keys.change(this.#file(), () => {
       const config = readSend(path);
@@ -305,6 +311,7 @@ export class SendService {
   async remove(request: Partial<SendTargetRequest>): Promise<{ list: SendListResponse; said: string }> {
     const { name, target } = this.#existing(request.name);
     await this.#load(target);
+    await this.#tokens.load(name);
     await this.#keys.change(this.#file(), () => ({
       value: withSendTarget(name, null, this.#file().path),
       answer: null,
@@ -477,7 +484,7 @@ export class SendService {
       // Changed or removed while the service was asked: these tokens belong to nothing here.
       const now = sendTargetOf(readSend(this.#o.files?.targets), name);
       if (this.#closed || !now || this.#bindingOf(now) !== context.binding) return { page: 'stale' };
-      this.#tokens.set(name, tokens);
+      await this.#tokens.set(name, tokens);
       this.#changed();
       return { page: 'done', said: `signed in to the send target ${name}` };
     } catch (error) {
@@ -489,6 +496,7 @@ export class SendService {
   async signOut(request: Partial<SendTargetRequest>): Promise<{ list: SendListResponse; said: string }> {
     const { name, target } = this.#existing(request.name);
     await this.#load(target);
+    await this.#tokens.load(name);
     this.#dropSignIn(name, target);
     this.#changed();
     return { list: await this.list(), said: `signed out of the send target ${name}` };
@@ -500,7 +508,7 @@ export class SendService {
     const tokens = this.#tokens.drop(name);
     if (!tokens) return false;
     const signIn = this.#provider(name, target, null)?.signIn;
-    if (signIn?.revoke) {
+    if (signIn?.revoke && !isKeyReference(tokens.accessToken) && !(tokens.refreshToken && isKeyReference(tokens.refreshToken))) {
       const { secrets } = this.#secretsOf(target);
       signIn
         .revoke({ settings: sendSettingsOf(target), secrets, tokens, signal: AbortSignal.timeout(TOKEN_MS) })
@@ -1074,7 +1082,9 @@ export class SendService {
       token: async ({ renew } = {}) => {
         const { signIn } = provider;
         if (!signIn) throw signInNeeded(label);
-        const refused = renew ? (handed ?? this.#tokens.get(name)?.accessToken) : undefined;
+        if (renew && !handed) await this.#tokens.load(name);
+        const current = this.#tokens.get(name)?.accessToken;
+        const refused = renew ? (handed ?? (current && !isKeyReference(current) ? current : undefined)) : undefined;
         handed = await untilAborted(
           this.#tokens.token(name, {
             label,
