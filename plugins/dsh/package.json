@@ -21,6 +21,7 @@
     "icon.svg",
     "cordis.patch.yml",
     "NOTICE",
+    "README.md",
     "CHANGELOG.md"
   ],
   "scripts": {
