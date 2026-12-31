@@ -11,6 +11,7 @@
 
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
 import { LIBRARY_ROUTES as R, type DaemonState } from '@openartifactsai/protocol';
@@ -250,20 +251,97 @@ test('one-time sign-in code unlocks browser and cancels after 5 wrong tries', as
   });
   assert.equal(cancelled.status, 401);
 
-  // Issue a fresh code and unlock
+  // Issue a fresh code and verify headerless / Sec-Fetch-Site: none / cross-origin POSTs are refused (403) without burning it
   const freshRes = await fetch(`${state.url}/api/open-artifacts.local.code`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` },
     body: '{}',
   });
   const fresh = (await freshRes.json()) as { code: string };
+  for (const headers of [
+    { 'content-type': 'application/x-www-form-urlencoded' },
+    { 'content-type': 'application/x-www-form-urlencoded', 'sec-fetch-site': 'none' },
+    { 'content-type': 'application/x-www-form-urlencoded', origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' },
+    { 'content-type': 'application/x-www-form-urlencoded', origin: state.url, 'sec-fetch-site': 'cross-site' },
+  ] as Array<Record<string, string>>) {
+    const refused = await fetch(`${state.url}${LOCAL_AUTH_PATH}`, {
+      method: 'POST',
+      headers,
+      body: new URLSearchParams({ code: 'AAAA-BBBB-CCCC', next: '/' }).toString(),
+      redirect: 'manual',
+    });
+    assert.equal(refused.status, 403, `POST ${LOCAL_AUTH_PATH} must refuse ${JSON.stringify(headers)}`);
+  }
   const ok = await fetch(`${state.url}${LOCAL_AUTH_PATH}`, {
     method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: state.url },
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: state.url, 'sec-fetch-site': 'same-origin' },
     body: new URLSearchParams({ code: fresh.code.toLowerCase().replace(/-/g, ' '), next: '/' }).toString(),
     redirect: 'manual',
   });
   assert.equal(ok.status, 303);
   assert.equal(ok.headers.get('location'), '/');
   assert.ok((ok.headers.get('set-cookie') ?? '').startsWith(`${LOCAL_SESSION_COOKIE}=`));
+});
+
+test('named frame and type-server routes refuse cross-origin web requests and protect static /_root/ files', async () => {
+  const sendNamed = (host: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> =>
+    new Promise((done, fail) => {
+      const req = httpRequest(`${state.url}${path}`, { headers: { Host: host, ...headers } }, (res) => {
+        let body = '';
+        res.on('data', (chunk) => (body += chunk));
+        res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body }));
+      });
+      req.on('error', fail);
+      req.end();
+    });
+
+  // Register a static type in OPEN_ARTIFACTS_USER_TYPES (just like shell-boot.test.ts)
+  const staticTypeDir = join(process.env.OPEN_ARTIFACTS_USER_TYPES!, 'local-auth-note');
+  mkdirSync(staticTypeDir, { recursive: true });
+  writeFileSync(join(staticTypeDir, 'index.html'), '<!doctype html><p>static type</p>');
+  const ws2 = tempDir('open-artifacts-local-auth-static-ws-');
+  const root = join(ws2, 'my-note');
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'secret.txt'), 'artifact-body');
+
+  const d2 = await startDaemon({ port: 0, quiet: true, builtinTypesDir: null });
+  try {
+    const record = d2.store.create({ type: 'local-auth-note', title: 'My Note', root });
+    const frameHost = `${record.id}.frame.localhost:${d2.port}`;
+    const sendOnD2 = (host: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> =>
+      new Promise((done, fail) => {
+        const req = httpRequest(`${d2.origin}${path}`, { headers: { Host: host, ...headers } }, (res) => {
+          let body = '';
+          res.on('data', (chunk) => (body += chunk));
+          res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body }));
+        });
+        req.on('error', fail);
+        req.end();
+      });
+
+    // Cross-origin web requests to *.frame.localhost or *.type.localhost are refused (403)
+    const crossOriginFrame = await sendOnD2(frameHost, '/_root/secret.txt', { Origin: 'https://evil.example' });
+    assert.equal(crossOriginFrame.status, 403);
+    assert.ok(!crossOriginFrame.body.includes('artifact-body'));
+
+    const crossOriginType = await sendNamed(`slides.type.localhost:${daemon.port}`, '/', { Origin: 'https://evil.example' });
+    assert.equal(crossOriginType.status, 403);
+
+    // Cross-site subresource fetch of static /_root/ is refused (403)
+    const crossSiteRoot = await sendOnD2(frameHost, '/_root/secret.txt', { 'Sec-Fetch-Site': 'cross-site' });
+    assert.equal(crossSiteRoot.status, 403);
+    assert.ok(!crossSiteRoot.body.includes('artifact-body'));
+
+    // Same-origin iframe fetch of /_root/ works and carries Cross-Origin-Resource-Policy: same-origin
+    const sameOriginRoot = await sendOnD2(frameHost, '/_root/secret.txt', { 'Sec-Fetch-Site': 'same-origin' });
+    assert.equal(sameOriginRoot.status, 200);
+    assert.equal(sameOriginRoot.body, 'artifact-body');
+    assert.equal(sameOriginRoot.headers['cross-origin-resource-policy'], 'same-origin');
+
+    // Outer iframe navigation from 127.0.0.1 Shell (Sec-Fetch-Site: cross-site on /) still loads
+    const iframeNav = await sendOnD2(frameHost, '/', { 'Sec-Fetch-Site': 'cross-site', 'Sec-Fetch-Dest': 'iframe' });
+    assert.equal(iframeNav.status, 200);
+  } finally {
+    await d2.close();
+  }
 });

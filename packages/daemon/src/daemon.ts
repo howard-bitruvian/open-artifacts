@@ -2287,6 +2287,23 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     return at ? { host: at.hostname.replace(/^\[|\]$/g, ''), port: Number(at.port) } : null;
   }
 
+  /** Whether a request on `<id>.frame.localhost` or `<label>.type.localhost` carries an allowed `Origin` header. */
+  private namedOriginOk(req: IncomingMessage): boolean {
+    const origin = req.headers.origin;
+    if (origin === undefined) return true;
+    if (typeof origin !== 'string') return false;
+    if (this.ownerAccess.origin && origin === this.ownerAccess.origin) return true;
+    try {
+      const u = new URL(origin);
+      return (
+        (u.protocol === 'http:' || u.protocol === 'https:') &&
+        (loopbackHostPort(u.host) !== null || artifactHostOf(u.host) !== null || typeHostOf(u.host) !== null)
+      );
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * A request on an artifact's or a type server's name: a static entry, or passed to the type's server as it came.
    * Never one of the daemon's own routes.
@@ -2294,6 +2311,11 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
   private async namedRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Static entries and the type servers' pages are for this computer only.
     if (!isLoopback(req.socket.remoteAddress) && !this.ownerRequests.has(req)) return this.notFound(req, res);
+    if (!this.namedOriginOk(req)) {
+      req.resume();
+      res.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }).end('Forbidden');
+      return;
+    }
     const target = await this.namedTarget(req.headers.host);
     if (target === 'static') return this.staticEntry(req, res, this.frameIdOf(req.headers.host)!, new URL(req.url ?? '/', 'http://local'));
     if (!target) return this.notFound(req, res);
@@ -2307,6 +2329,10 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
 
   /** A WebSocket on an artifact's or a type server's name: passed to the type's server ({@link namedRequest}). */
   private async namedUpgrade(req: IncomingMessage, socket: Duplex, head: Buffer): Promise<void> {
+    if (!this.namedOriginOk(req)) {
+      socket.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
+      return;
+    }
     const target = isLoopback(req.socket.remoteAddress) || this.ownerRequests.has(req) ? await this.namedTarget(req.headers.host).catch(() => null) : null;
     if (!target || target === 'static') {
       socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: 0\r\n\r\n');
@@ -2697,7 +2723,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     this.sendFile(req, res, file, file.includes(`${sep}assets${sep}`) ? 'public, max-age=31536000, immutable' : 'no-cache');
   }
 
-  private sendFile(req: IncomingMessage, res: ServerResponse, file: string, cache: string): void {
+  private sendFile(req: IncomingMessage, res: ServerResponse, file: string, cache: string, requireLocalAuth = true): void {
     let stat;
     try {
       stat = statSync(file);
@@ -2709,7 +2735,7 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
       return this.notFound(req, res);
     }
     if (!stat.isFile()) return this.notFound(req, res);
-    if (file.endsWith('.html') && !this.ownerRequests.has(req) && !this.hasBrowserSession(req) && !this.hasOwnerToken(req)) {
+    if (requireLocalAuth && file.endsWith('.html') && !this.ownerRequests.has(req) && !this.hasBrowserSession(req) && !this.hasOwnerToken(req)) {
       return this.localAuth.sendLoginPage(res, '/', /^zh\b/i.test(langOf(req) ?? ''));
     }
     const etag = `W/"${stat.size.toString(36)}-${Math.floor(stat.mtimeMs).toString(36)}"`;
@@ -4352,7 +4378,13 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     }
     if (rel.includes('\0')) return this.notFound(req, res);
     let base = type.dir;
-    if (rel === '/_root' || rel.startsWith('/_root/')) {
+    const isArtifactRoot = rel === '/_root' || rel.startsWith('/_root/');
+    if (isArtifactRoot) {
+      // Artifact files under /_root/ are read by the static page on its own origin, never by cross-site web pages.
+      if (req.headers['sec-fetch-site'] === 'cross-site') {
+        res.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }).end('Forbidden');
+        return;
+      }
       // In a workspace-confined daemon, the folder as it is now inside its workspace (a replaced one is nobody's page).
       try {
         base = this.store.authorizedRoot(record);
@@ -4375,7 +4407,8 @@ ${rows ? `<ul>\n${rows}\n</ul>` : '<p>No artifacts yet. Ask an agent to make one
     // A restricted type's page (installed, or a project not trusted yet) reaches its own origin and the origins its
     // manifest lists, nothing else.
     if (!type.trusted) res.setHeader('Content-Security-Policy', installedTypeCsp(type.network));
-    this.sendFile(req, res, file, 'no-cache');
+    if (isArtifactRoot) res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    this.sendFile(req, res, file, 'no-cache', false);
   }
 
   /**

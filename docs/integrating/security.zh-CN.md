@@ -10,10 +10,10 @@
 
 | 边界 | 由什么守护 |
 | --- | --- |
-| 应用调用 daemon | `<home>/daemon.json`（权限 `600`）里的所有者令牌（`token`）或低权限 `agentToken` 和回环连接。Agent 命令行调用和 MCP 桥接使用 `agentToken`，即使不带 `X-Open-Artifacts-Agent` 也始终按 Agent 调用方处理：仅限所有者的操作（`artifacts.ask`、`local.ticket`、`local.code`、`owner.access` 变更、`artifacts.assign`、`agentAccess`、`keyStorage`）永不可委托；可委托的管理操作（其他键的 `config.set`、`runtime.update`、`types.install`）默认拒绝（`protected`）并受 [Agent 权限](../settings.zh-CN.md#agent-权限)约束。`/__harness` 宿主适配器以宿主身份认证并按会话隔离工具调用。`doctor` 会检查令牌文件是否能被其他人读取 |
-| 本机浏览器调用 daemon | 每次启动生成的 `HttpOnly; SameSite=Strict` 会话 cookie（`oa-local`），通过一次性浏览器打开票据（`/__open-artifacts/auth?ticket=...`）或一次性命令行登录码（`open-artifacts daemon code`）签发，写入还校验同源 `Origin` 与 `Sec-Fetch-Site`。未认证的本机回环请求无法读取页面/接口，也不能靠伪造 `Origin` 发起写入 |
+| 应用调用 daemon | `<home>/daemon.json`（权限 `600`）里的所有者令牌（`token`）或低权限 `agentToken` 和回环连接。Agent 命令行调用和 MCP 桥接使用 `agentToken`，即使不带 `X-Open-Artifacts-Agent` 也始终按 Agent 调用方处理：仅限所有者的操作（`artifacts.ask`、`local.ticket`、`local.code`、`owner.access` 变更、`artifacts.assign`、`agentAccess`、`keyStorage`）永不可委托；可委托的管理操作（其他键的 `config.set`、`runtime.update`、`types.install`）默认拒绝（`protected`）并受 [Agent 权限](../settings.zh-CN.md#agent-权限)约束；`agentToken` 保留常规 Agent 作品库操作（在 daemon 配置的工作区边界内执行 `artifacts.create`、`artifacts.delete`、`folders.create` 及作品读写）。`/__harness` 宿主适配器以宿主身份认证并按会话隔离工具调用。`doctor` 会检查令牌文件是否能被其他人读取 |
+| 本机浏览器调用 daemon | 每次启动生成的 `HttpOnly; SameSite=Strict` 会话 cookie（`oa-local`），通过一次性浏览器打开票据（`/__open-artifacts/auth?ticket=...`）或一次性命令行登录码（`open-artifacts daemon code`）签发，写入和登录码提交均校验同源 `Origin` 与 `Sec-Fetch-Site`。未认证的本机回环请求无法读取 daemon 页面/接口，也不能靠伪造 `Origin` 发起写入 |
 | 其他设备的浏览器 | 可选的[远程访问](../settings.zh-CN.md#通过-https-打开自己的作品库)使用 HTTPS、一次性登录码和浏览器会话。用户可以让一台设备保持登录，直到 30 天没有使用，也可以在这台电脑上让它退出。这个入口只提供浏览器界面 |
-| 一个作品的页面读取另一个作品 | 每个静态作品有独立的源（本机使用 `<id>.frame.localhost`，通过 HTTPS 访问时使用独立端口） |
+| 一个作品的页面读取另一个作品 | 每个静态作品有独立的源（本机使用 `<id>.frame.localhost`，通过 HTTPS 访问时使用独立端口）。由于 `oa-local` 是仅限 `127.0.0.1` 的 `SameSite=Strict` cookie（刻意不共享给作品源，以免不可信页面持有 daemon 凭据），`*.frame.localhost`（含静态类型的 `/_root/`）、`*.type.localhost` 及本地类型服务器端口对知道作品 ID 的本机回环进程仍保持回环可读；来自回环/远程访问源之外的跨源网页 `Origin` 会被拒绝（`403`），静态 `/_root/` 文件还会附带 `Cross-Origin-Resource-Policy: same-origin` 并拒绝 `Sec-Fetch-Site: cross-site` |
 | 你应用里的页面冒充你的应用 | 声明的源、视图票据（[在你的界面里显示页面](embedding.zh-CN.md)）；你的应用自己要的票据（`view.open`）只发给这个 daemon 自己的作品；视图只能由当初拿到它的 harness 凭票据认领回来（`view.resume`） |
 | 协作者的评论冒充所有者 | `source.from`（[唤醒](wake.zh-CN.md#谁发的sourcefrom)） |
 | 类型访问网络 | [远程类型](remote-types.zh-CN.md)会列出并受控。安装的类型、或者还没信任的项目里的类型，页面只能访问它自己的源和它声明的 `https://` 源 |
