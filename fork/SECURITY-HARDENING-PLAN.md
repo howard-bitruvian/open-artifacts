@@ -2,7 +2,7 @@
 
 **Upstream:** [`openartifactsai/open-artifacts`](https://github.com/openartifactsai/open-artifacts) (audited at `v0.40.5` / `v0.41.0` `main`)  
 **Fork:** [`howard-bitruvian/open-artifacts`](https://github.com/howard-bitruvian/open-artifacts)  
-**Status:** Planning — no runtime code changes applied yet.
+**Status:** In progress — **Workstream 1 / Phase 2 (Loopback Auth + Hermes Plugin Hardening) completed** on `pr/loopback-auth-and-hermes-hardening` (`a9710cb6d`) and merged into `fork` (`0bab773c7`); OAuth keychain follow-up and Workstreams 2–4 remaining.
 
 ---
 
@@ -66,29 +66,22 @@ fork/
 ### Proposed Fixes
 
 #### A. Split Daemon Auth & Require Cryptographic Proof on Loopback Writes
-- **Files:** `packages/daemon/src/daemon.ts`, `packages/daemon/src/paths.ts`, `packages/protocol/src/`, `packages/shell/`, `packages/library-page/`, `packages/harness-kit/src/`, `apps/desktop/src/`.
+- **Files:** `packages/daemon/src/local-auth.ts`, `packages/daemon/src/daemon.ts`, `packages/daemon/src/bin/cli-main.ts`, `packages/protocol/src/library.ts`, `apps/desktop/src/main.ts`, `packages/daemon/test/local-auth.test.ts` (+ updated daemon tests).
 - **Changes:**
-  1. **Per-boot browser session credential:** When `Daemon` starts, generate a random 256-bit `browserSecret`.
-     - When serving `/` (home page) or `/a/<id>` (Shell) on the daemon's own origin (never on `<id>.frame.localhost`, `<label>.type.localhost`, or `/__open-artifacts/health`), set an `HttpOnly; SameSite=Strict; Path=/` cookie (or inject a bootstrap secret scoped to the Shell/Home page via a one-time handoff/cookie + `X-Open-Artifacts-CSRF` header).
-     - Note: verify how `apps/desktop` Electron views and remote `owner-access` HTTPS requests interact with this cookie/header so both local browsers and Desktop continue working seamlessly.
-  2. **Tighten `writeAllowed()`:** Remove the bare `Origin`-only loopback bypass. Require **one of**:
-     - `Authorization: Bearer <ownerToken>` (CLI / Desktop / trusted owner process),
-     - valid `browserSecret` cookie + same-origin `Origin` + `Sec-Fetch-Site: same-origin` (daemon's own Home/Shell pages in the browser), or
-     - `Authorization: Bearer <agentToken>` (for agent-permitted routes only).
-  3. **Replace honor-system `x-open-artifacts-agent` with privilege-separated tokens:**
-     - Issue two tokens in `daemon.json` (or derive an agent-scoped token handed to harness adapters / MCP / CLI when `HERMES_AGENT` or another agent env is detected): `ownerToken` and `agentToken`.
-     - `agentDenied(req, act, site)` treats **any request authenticated with `agentToken` (or lacking verified owner credentials)** as non-owner — never relying on a caller-supplied opt-in header to restrict itself.
-     - Owner wakes (`from.kind == "owner"` triggering `wake.deliver` → Hermes `ctx.inject_message`) require verified **owner** authentication (`browserSecret` or `ownerToken`).
+  - [x] **Per-boot browser session credential (`packages/daemon/src/local-auth.ts`):** Generates a per-boot `HttpOnly; SameSite=Strict; Path=/` cookie (`oa-local`) minted only via single-use browser-open tickets (`POST /api/open-artifacts.local.ticket` → `GET /__open-artifacts/auth?ticket=...&next=...`, wrapped automatically in daemon browser opens while keeping clean `view_url`s for agents) or one-time CLI sign-in codes (`open-artifacts daemon code` → `POST /__open-artifacts/auth`, 5-minute TTL, cancelled after 5 wrong tries, open-redirect sanitization on `next`). Unauthenticated visits to `/` or `/a/<id>` return a `401` zero-JS unlock page with strict CSP (`default-src 'none'`) and never auto-mint cookies or leak artifact data.
+  - [x] **Desktop & embedded-view compatibility (`apps/desktop/src/main.ts`, `packages/daemon/src/daemon.ts`):** Desktop syncs `oa-local` on connect/reconnect into `session.defaultSession`, `PARTITION`, and `CAPTURE_PARTITION` only (keeping `SERVER_PARTITION` isolated); valid `?view=<ticket>` embeds continue to work and mint `oa-local` on redemption.
+  - [x] **Tighten `writeAllowed()` & loopback reads (`packages/daemon/src/daemon.ts`):** Removed the bare `Origin`-only loopback bypass. Local HTML/API/SSE routes and writes now require a valid bearer token (`Authorization: Bearer <token|agentToken>`) or a verified `oa-local` cookie (+ same-origin `Origin` and `Sec-Fetch-Site` checks on writes).
+  - [x] **Replace honor-system `x-open-artifacts-agent` with privilege-separated tokens (`packages/protocol/src/library.ts`, `packages/daemon/src/daemon.ts`, `packages/daemon/src/bin/cli-main.ts`):** `daemon.json` (`0600`) carries distinct owner `token` and lower-privilege `agentToken` (both stripped from `daemon ensure`/`status`/`restart` output). Agent CLI calls authenticate with `agentToken`. `hasOwnerToken()` / `agentDenied()` refuse `agentToken` on owner-only routes (`artifacts.ask`, `config.set`, `access.agent.set`, `runtime.update`, `local.ticket`, `local.code`, `owner.access` mutations, `artifacts.assign`) even when `X-Open-Artifacts-Agent` is omitted.
 
 #### B. Harden Hermes Plugin (`plugins/hermes/`)
-- **Files:** `plugins/hermes/__init__.py`, `plugins/hermes/bridge.py`, `plugins/hermes/test/hermes.test.mjs`, `plugins/hermes/README.md` (and `.zh-CN.md`).
+- **Files:** `plugins/hermes/__init__.py`, `plugins/hermes/test/fake_gateway.py`, `plugins/hermes/test/hermes.test.mjs`, `plugins/hermes/README.md`, `plugins/hermes/README.zh-CN.md`, `docs/integrating/security.md`, `docs/integrating/security.zh-CN.md`, `scripts/build-skill.mjs`, `scripts/build-plugins.mjs`.
 - **Changes:**
-  1. **Keep `allow_gateway_injection: true` working safely:** Once (A) guarantees that only verified human-owner requests can emit `from.kind == "owner"` wakes, document the trust model clearly and add regression tests in `plugins/hermes/test/hermes.test.mjs` proving that forged loopback requests without owner auth are rejected (`403`) and never reach `ctx.inject_message`.
-  2. **Scope `post_tool_call` (`agent.wrote`):** Track known artifact root directories returned by `Artifact` tool calls (and the configured `homeWorkspace`, default `~/OpenArtifacts`) in `plugins/hermes/__init__.py`, and only emit `agent.wrote` when the edited file falls within a known artifact root (or opt-in workspace artifact folder).
-  3. **Slim build option (`scripts/build-skill.mjs`, `scripts/build-plugins.mjs`):** Add `--no-agent-plugins` (or `--only-agent-plugins hermes`) so Hermes-only builds skip bundling 15 unrelated agent wrappers into `vendor/agent-plugins/`.
-  4. **Keychain for Send OAuth tokens (follow-up / optional in same PR or sibling PR):** Route `packages/daemon/src/send/tokens.ts` through `secret-store.ts` when `keyStorage === 'system'`, falling back to `0600` JSON only when `keyStorage === 'file'` or keychain is unavailable.
+  - [x] **Keep `allow_gateway_injection: true` working safely:** Only verified owner auth (`oa-local` cookie or owner `token`) can emit `from.kind == "owner"` wakes; documented the trust model in EN + zh-CN (`docs/integrating/security*.md`, `plugins/hermes/README*.md`); added end-to-end `auth-guard` tests in `plugins/hermes/test/fake_gateway.py` + `hermes.test.mjs` and unit/integration tests in `packages/daemon/test/local-auth.test.ts` proving forged loopback `Origin` and `agentToken` return `403` and never reach `ctx.inject_message`.
+  - [x] **Scope `post_tool_call` (`agent.wrote`):** `plugins/hermes/__init__.py` tracks known artifact roots (from tool results, configured Open Artifacts home workspace, and directories carrying artifact markers) and ignores unrelated file edits; verified via `wrote-scope` test in `fake_gateway.py` / `hermes.test.mjs`.
+  - [x] **Slim build option (`scripts/build-skill.mjs`, `scripts/build-plugins.mjs`):** Added `--no-agent-plugins` flag so Hermes-only builds skip bundling 15+ unrelated wrappers into `vendor/agent-plugins/`.
+  - [ ] **Keychain for Send OAuth tokens (follow-up):** Route `packages/daemon/src/send/tokens.ts` through `secret-store.ts` when `keyStorage === 'system'`, falling back to `0600` JSON only when `keyStorage === 'file'` or keychain is unavailable.
 
-**Upstream PR Target:** `pr/loopback-auth-and-hermes-hardening` (100% upstreamable; update EN + zh-CN docs per `AGENTS.md`).
+**Upstream PR Target:** `pr/loopback-auth-and-hermes-hardening` (`a9710cb6d`, merged into `fork` as `0bab773c7`; verified with `npm run typecheck`, 2,593/2,593 daemon tests, 10/10 Hermes plugin tests, 449/449 protocol tests, 153/153 harness-kit tests).
 
 ---
 
@@ -114,11 +107,11 @@ For now, preserve full technical context here and ensure telemetry is **clearly 
 
 ### Immediate Actionable Deliverable (Before Any Default Change)
 
-- **Audit and add clear, upfront telemetry disclosure** in every user-facing install/plugin doc that currently omits it:
-  - `plugins/hermes/README.md` & `plugins/hermes/README.zh-CN.md` (currently has **zero** mention of statistics/telemetry).
-  - `plugins/README.md` and other `plugins/*/README.md` files missing a telemetry note.
-  - Output of `open-artifacts agents guide hermes` (and other guides): surface a concise one-line note linking to `docs/statistics.md` and showing `open-artifacts statistics off` / `OPEN_ARTIFACTS_STATISTICS=off` / `DO_NOT_TRACK=1`.
-- **Open question for later:** Decide whether our fork (and/or an upstream proposal) should switch telemetry from passive-notice opt-out to explicit opt-in (`statistics: false` by default). Keep this decision tracked here until finalized.
+- [ ] **Audit and add clear, upfront telemetry disclosure** in every user-facing install/plugin doc that currently omits it:
+  - [ ] `plugins/hermes/README.md` & `plugins/hermes/README.zh-CN.md` (currently has **zero** mention of statistics/telemetry).
+  - [ ] `plugins/README.md` and other `plugins/*/README.md` files missing a telemetry note.
+  - [ ] Output of `open-artifacts agents guide hermes` (and other guides): surface a concise one-line note linking to `docs/statistics.md` and showing `open-artifacts statistics off` / `OPEN_ARTIFACTS_STATISTICS=off` / `DO_NOT_TRACK=1`.
+- [ ] **Open question for later:** Decide whether our fork (and/or an upstream proposal) should switch telemetry from passive-notice opt-out to explicit opt-in (`statistics: false` by default). Keep this decision tracked here until finalized.
 
 **Upstream PR Target:** `pr/telemetry-disclosure-docs` (clean docs PR, EN + zh-CN).
 
@@ -143,17 +136,17 @@ Our AI Security Scanner directly fills that gap as a **semantic judge on every d
 
 #### 1. Integration Points (Every Download Entry Point)
 Hook a unified `scanDownloadedPackage(stagedBytesOrFiles, context)` step right after download/staging and **before** installation/activation:
-- `packages/daemon/src/type-packages.ts`: inside `stagePackage()` / `installPackage()` (covers CLI `types install`, `types preview`, UI installs, URL/ZIP/GitHub installs).
-- `packages/daemon/src/marketplaces.ts`: inside `installDirect()` (covers agent-triggered official marketplace installs via `Artifact { action: "quickstart" | "publish" }`).
-- `packages/daemon/src/template-updates.ts`: inside automatic template update staging (`upToDate`), so **every updated version** is also re-scanned before replacing an installed template.
+- [ ] `packages/daemon/src/type-packages.ts`: inside `stagePackage()` / `installPackage()` (covers CLI `types install`, `types preview`, UI installs, URL/ZIP/GitHub installs).
+- [ ] `packages/daemon/src/marketplaces.ts`: inside `installDirect()` (covers agent-triggered official marketplace installs via `Artifact { action: "quickstart" | "publish" }`).
+- [ ] `packages/daemon/src/template-updates.ts`: inside automatic template update staging (`upToDate`), so **every updated version** is also re-scanned before replacing an installed template.
 
 #### 2. Scanner Module (`packages/daemon/src/download-scanner.ts`)
-- **What gets inspected:** Every text/code/config file in the downloaded package (`artifact-type.json`, `SKILL.md`, `reference/**/*.md`, `index.html`, `*.js`, `*.mjs`, `*.ts`, `*.sh`, `*.py`, starter templates, HTML comments, hidden/Unicode bidi characters). Binary files (images/fonts/WASM) are inventoried by path, MIME/magic bytes, and size, and unexpected executable/script binaries are flagged immediately.
-- **Deterministic pre-checks (always run, even offline):**
+- [ ] Implement text/code/config + binary inventory collector (`artifact-type.json`, `SKILL.md`, `reference/**/*.md`, `index.html`, `*.js`, `*.mjs`, `*.ts`, `*.sh`, `*.py`, starter templates, HTML comments, hidden/Unicode bidi characters, binary MIME/magic checks).
+- [ ] Implement deterministic pre-checks (always run, even offline):
   - Existing `instruction-steps.ts` findings (URLs, shell commands, scripts).
   - Bidi override / zero-width / hidden Unicode control-character detection.
   - Unexpected file extensions (`.sh`, `.command`, `.exe`, `.dylib`, `.so`, `.wasm` in a template that shouldn't ship binaries).
-- **AI Semantic Scan:**
+- [ ] Implement AI Semantic Scan:
   - **Model execution:** Uses the daemon's own `ModelService` (`packages/daemon/src/models/service.ts` — configured API provider or connected agent's `sample` capability, e.g., Hermes's `ctx.llm.complete`).
     - Strictly **text-only, zero tools** (no filesystem/network/exec access).
     - Configurable scanner model setting (e.g., `security.scanModel` in `settings.json`, falling back to default model / active harness `sample`).
@@ -184,13 +177,13 @@ Hook a unified `scanDownloadedPackage(stagedBytesOrFiles, context)` step right a
     ```
 
 #### 3. Enforcement, Caching & Failure Modes
-- **Digest caching:** Store scan reports in `~/.agents/open-artifacts/scan-cache/<sha256>.json` (`0600`) keyed by content digest + scanner prompt version so re-checking the exact same unmodified package doesn't waste tokens.
-- **Policy gates:**
+- [ ] **Digest caching:** Store scan reports in `~/.agents/open-artifacts/scan-cache/<sha256>.json` (`0600`) keyed by content digest + scanner prompt version so re-checking the exact same unmodified package doesn't waste tokens.
+- [ ] **Policy gates:**
   - `safe`: Allow installation (or silent official-template install/update if otherwise permitted).
   - `warn`: **Block silent/agent auto-install & auto-update**; show findings in UI/CLI and require explicit human confirmation (`--allow-warnings` or UI approval).
   - `block`: Refuse installation by default; require explicit human force-override in terminal/UI after showing exact file + evidence.
   - **No model available / scan error (fail-closed for auto-install):** If no AI model is configured or the scan call fails/times out, **never silently auto-install** — fall back to requiring explicit human approval with a clear notice that AI scanning could not run (plus the static `instruction-steps.ts` report).
-- **Observability:** Audit-log every scan verdict in the daemon log and expose the scan report in `types.preview`, the Home/Templates install dialog, and `open-artifacts types install`.
+- [ ] **Observability:** Audit-log every scan verdict in the daemon log and expose the scan report in `types.preview`, the Home/Templates install dialog, and `open-artifacts types install`.
 
 **Upstream PR Target:** `pr/download-ai-security-scanner` (upstreamable; complements `instruction-steps.ts` without weakening `marketplace-signature.ts`).
 
@@ -205,38 +198,37 @@ Hook a unified `scanDownloadedPackage(stagedBytesOrFiles, context)` step right a
 
 ### Part A — Upstreamable Changes (`pr/manual-updates-and-provenance`)
 
-1. **Enforce manual-only runtime updates (`packages/daemon/src/runtime.ts`):**
-   - Keep `effectivePolicy()` checking on schedule (`policy: 'prompt'`, never `'auto'`), so the UI/CLI notifies when a newer version is available.
-   - Remove or gate silent `auto` installs (`autoInstalling` background trigger) behind explicit user confirmation, or reject `auto` from being set silently by adapters/legacy hooks (`hostUpdateRefusal` / `setPolicy`).
-   - Keep `open-artifacts runtime update` and the Home page **Update** button working manually.
-2. **Enforce manual-only Desktop updates (`apps/desktop/src/settings.ts`, `apps/desktop/src/app-update.ts`):**
-   - Keep `appAutoCheck: true` (notifications work) and keep `appAutoDownload: false` strictly enforced (remove/disable unattended `follow()` auto-download without explicit user click).
-3. **Verify npm provenance / attestations (`packages/daemon/src/runtime-download.ts` L240):**
-   - Replace the placeholder `verified: false` ("attestation present, not verified") with real verification of the npm provenance bundle (or clearly surface an unverified warning / require `--allow-unverified-attestation` when verification fails).
+- [ ] **Enforce manual-only runtime updates (`packages/daemon/src/runtime.ts`):**
+  - Keep `effectivePolicy()` checking on schedule (`policy: 'prompt'`, never `'auto'`), so the UI/CLI notifies when a newer version is available.
+  - Remove or gate silent `auto` installs (`autoInstalling` background trigger) behind explicit user confirmation, or reject `auto` from being set silently by adapters/legacy hooks (`hostUpdateRefusal` / `setPolicy`).
+  - Keep `open-artifacts runtime update` and the Home page **Update** button working manually.
+- [ ] **Enforce manual-only Desktop updates (`apps/desktop/src/settings.ts`, `apps/desktop/src/app-update.ts`):**
+  - Keep `appAutoCheck: true` (notifications work) and keep `appAutoDownload: false` strictly enforced (remove/disable unattended `follow()` auto-download without explicit user click).
+- [ ] **Verify npm provenance / attestations (`packages/daemon/src/runtime-download.ts` L240):**
+  - Replace the placeholder `verified: false` ("attestation present, not verified") with real verification of the npm provenance bundle (or clearly surface an unverified warning / require `--allow-unverified-attestation` when verification fails).
 
 ### Part B — Fork-Only Overlay (`fork/` — NEVER Included in Upstream PRs)
 
 Stored exclusively under `fork/` and applied only on the `fork` branch:
-1. **Pin Desktop updater feed (`apps/desktop/src/app-update-feed.ts` L2):**
-   - Override `UPDATE_REPOSITORY = 'howard-bitruvian/open-artifacts'` (via `fork/patches/001-pin-desktop-updater.patch`).
-2. **Pin Runtime updater source (`packages/protocol/src/runtime.ts`, `packages/daemon/src/runtime.ts`, `packages/daemon/src/runtime-download.ts`, `packages/daemon/src/changelog.ts`):**
-   - Point `RUNTIME_PACKAGE` / update check URL to our fork's npm package or GitHub Releases of `howard-bitruvian/open-artifacts` (via `fork/patches/002-pin-runtime-updates.patch`) so `open-artifacts runtime check` and `runtime update` never pull unhardened upstream builds over our hardened fork.
-3. **Pin Hermes plugin distribution (optional):**
-   - If we publish a prebuilt Hermes plugin repo (e.g., `howard-bitruvian/open-artifacts-hermes`), override `PLUGIN_REPOS.hermes.repo` in `fork/patches/003-pin-plugin-repos.patch`. For local use, symlinking `dist/plugins/hermes` directly needs no separate repo.
-4. **Automated PR hygiene check (`fork/check-pr-clean.mjs`):**
-   - Runs before opening any upstream PR: verifies `git diff --name-only main..HEAD` contains no `fork/` files and `git diff main..HEAD` introduces no fork-specific repo/package identifiers (`howard-bitruvian`).
+- [ ] **Pin Desktop updater feed (`apps/desktop/src/app-update-feed.ts` L2):**
+  - Override `UPDATE_REPOSITORY = 'howard-bitruvian/open-artifacts'` (via `fork/patches/001-pin-desktop-updater.patch`).
+- [ ] **Pin Runtime updater source (`packages/protocol/src/runtime.ts`, `packages/daemon/src/runtime.ts`, `packages/daemon/src/runtime-download.ts`, `packages/daemon/src/changelog.ts`):**
+  - Point `RUNTIME_PACKAGE` / update check URL to our fork's npm package or GitHub Releases of `howard-bitruvian/open-artifacts` (via `fork/patches/002-pin-runtime-updates.patch`) so `open-artifacts runtime check` and `runtime update` never pull unhardened upstream builds over our hardened fork.
+- [ ] **Pin Hermes plugin distribution (optional):**
+  - If we publish a prebuilt Hermes plugin repo (e.g., `howard-bitruvian/open-artifacts-hermes`), override `PLUGIN_REPOS.hermes.repo` in `fork/patches/003-pin-plugin-repos.patch`. For local use, symlinking `dist/plugins/hermes` directly needs no separate repo.
+- [ ] **Automated PR hygiene check (`fork/check-pr-clean.mjs`):**
+  - Runs before opening any upstream PR: verifies `git diff --name-only main..HEAD` contains no `fork/` files and `git diff main..HEAD` introduces no fork-specific repo/package identifiers (`howard-bitruvian`).
 
 ---
 
 ## Execution Order & Verification Plan
 
-| Phase | Branch | Scope | Key Verification |
-| --- | --- | --- | --- |
-| **Phase 1** | `pr/telemetry-disclosure-docs` | Add clear telemetry disclosure to Hermes & plugin READMEs / guides (EN + zh-CN) | Docs review + `npm run check` |
-| **Phase 2** | `pr/loopback-auth-and-hermes-hardening` | Split owner/agent daemon auth, browser CSRF/session cookie, fix `writeAllowed` & `agentDenied`, scope `agent.wrote`, `--no-agent-plugins` build flag, keep `allow_gateway_injection: true` safe | `npm run typecheck`, `npm run test:unit`, `npm run test:integration`, `node --test plugins/hermes/test/hermes.test.mjs`, new negative tests proving forged loopback `Origin` returns `403` and cannot trigger `wake.deliver` |
-| **Phase 3** | `pr/manual-updates-and-provenance` | Manual-only runtime & Desktop updates (checks kept on) + provenance verification | `npm run test:packaging`, `apps/desktop` `npm run check`, unit tests for `runtime.ts` / `runtime-download.ts` |
-| **Phase 4** | `pr/download-ai-security-scanner` | AI security scanner hooked into `stagePackage`, `installDirect`, and `template-updates.ts` (keeping default `allowedMarketplaces`) | Unit tests with mock `ModelService` covering `safe`/`warn`/`block`/offline-fail-closed + prompt-injection fixtures + digest cache |
-| **Phase 5** | `fork` | Create `fork/config.json`, `fork/patches/*`, `fork/apply.mjs`, `fork/check-pr-clean.mjs`; integrate Phases 1–4 onto `fork`; build & symlink Hermes plugin locally | `node fork/check-pr-clean.mjs` on every `pr/*` branch; full `npm run build && node scripts/build-plugins.mjs --only hermes`; live smoke test in Hermes |
+- [ ] **Phase 1 (`pr/telemetry-disclosure-docs`):** Add clear telemetry disclosure to Hermes & plugin READMEs / guides (EN + zh-CN) — *verify: docs review + `npm run check`*.
+- [x] **Phase 2 (`pr/loopback-auth-and-hermes-hardening` — `a9710cb6d`, merged to `fork` `0bab773c7`):** Split owner/agent daemon auth, per-boot `oa-local` cookie via single-use ticket / `open-artifacts daemon code`, fix `writeAllowed` & `agentDenied`, Desktop cookie sync, scope `agent.wrote`, `--no-agent-plugins` build flag, keep `allow_gateway_injection: true` safe — *verified: `npm run typecheck` (0 errors), daemon suite (2,593 pass / 0 fail), Hermes plugin suite (10 pass / 0 fail, including `auth-guard` + `wrote-scope`), protocol suite (449 pass / 0 fail), harness-kit (153 pass / 0 fail), `--no-agent-plugins` build*.
+  - [ ] *Follow-up:* Route `packages/daemon/src/send/tokens.ts` OAuth tokens through `secret-store.ts` when `keyStorage === 'system'`.
+- [ ] **Phase 3 (`pr/manual-updates-and-provenance`):** Manual-only runtime & Desktop updates (checks kept on) + provenance verification — *verify: `npm run test:packaging`, `apps/desktop` `npm run check`, unit tests for `runtime.ts` / `runtime-download.ts`*.
+- [ ] **Phase 4 (`pr/download-ai-security-scanner`):** AI security scanner hooked into `stagePackage`, `installDirect`, and `template-updates.ts` (keeping default `allowedMarketplaces`) — *verify: unit tests with mock `ModelService` covering `safe`/`warn`/`block`/offline-fail-closed + prompt-injection fixtures + digest cache*.
+- [ ] **Phase 5 (`fork`):** Create `fork/config.json`, `fork/patches/*`, `fork/apply.mjs`, `fork/check-pr-clean.mjs`; integrate Phases 1–4 onto `fork`; build & symlink Hermes plugin locally — *verify: `node fork/check-pr-clean.mjs` on every `pr/*` branch; full `npm run build && node scripts/build-plugins.mjs --only hermes`; live smoke test in Hermes*.
 
 ### Local Build & Install Commands (on `fork`, Node ≥ 22.18, No Rust Required)
 
