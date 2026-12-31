@@ -635,7 +635,7 @@ async function mcpBridge(): Promise<void> {
   const headers = (): Record<string, string> => ({
     ...(samplingSession ? { 'Mcp-Session-Id': samplingSession } : {}),
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${state.token}`,
+    Authorization: `Bearer ${state.agentToken ?? state.token}`,
     'X-Open-Artifacts-Harness': harness,
     ...loadingHeader(),
     ...(workspace ? { 'X-Open-Artifacts-Workspace': encodeURIComponent(workspace) } : {}),
