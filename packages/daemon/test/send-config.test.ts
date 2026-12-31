@@ -9,12 +9,14 @@ import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { SendRecord, SendTargetConfig } from '@openartifactsai/protocol';
+import { isKeyReference, type KeyStorage, type SendRecord, type SendTargetConfig } from '@openartifactsai/protocol';
+import { KeyKeeper, typedKeys } from '../src/key-keeper.ts';
 import { applySendSet, readSend, sendBindingOf, sendSecretsOf, sendSecretView, sendTargetView, writeSendTarget } from '../src/send/config.ts';
 import { programInfo } from '../src/send/command.ts';
 import { SendFailure, type SendTokens } from '../src/send/provider.ts';
 import { SendRecords } from '../src/send/records.ts';
 import { SendTokenStore } from '../src/send/tokens.ts';
+import { memoryStore } from './key-store-fixture.ts';
 
 const SECRET = 'app-secret-0123456789-TAIL';
 const dir = tempDir('open-artifacts-send-config-');
@@ -185,6 +187,132 @@ test('tokens that could not be written are kept in memory and written before the
   assert.equal(await store.token('fs', { label: 'Feishu', refresh }), 'access-2');
   assert.equal(calls, 1, 'the refresh token that works once was not used twice');
   assert.equal(JSON.parse(readFileSync(path, 'utf8')).targets.fs.refreshToken, 'refresh-2');
+});
+
+test('send tokens: sealed in OS key store when keyStorage === system, rotated and swept, revealed on restart', async () => {
+  const path = file();
+  const memory = memoryStore();
+  let storage: KeyStorage = 'system';
+  const makeKeeper = () => new KeyKeeper({ storage: () => storage, store: () => memory.store, files: () => [{ path, kind: 'sendTokens' }] });
+  const keeper = makeKeeper();
+  const learned: string[] = [];
+  const store = new SendTokenStore({ file: path, keys: keeper, secret: (token) => learned.push(token) });
+
+  await store.set('fs', tokens({ accessToken: 'oa-access-secret-1', refreshToken: 'oa-refresh-secret-1', expiresAt: Date.now() - 1 }));
+  await keeper.idle();
+  const disk1 = readFileSync(path, 'utf8');
+  if (process.platform !== 'win32') assert.equal(modeOf(path), 0o600);
+  assert.ok(!disk1.includes('oa-access-secret-1'), 'accessToken not stored in plaintext on disk');
+  assert.ok(!disk1.includes('oa-refresh-secret-1'), 'refreshToken not stored in plaintext on disk');
+  const raw1 = JSON.parse(disk1).targets.fs;
+  assert.ok(isKeyReference(raw1.accessToken) && !raw1.accessToken.includes('#'), 'accessToken stored as bare oskey ref');
+  assert.ok(isKeyReference(raw1.refreshToken) && !raw1.refreshToken.includes('#'), 'refreshToken stored as bare oskey ref');
+  assert.equal(typedKeys({ path, kind: 'sendTokens' }), 0);
+  assert.equal(memory.kept.size, 2);
+
+  // Fresh process / daemon restart: loads from key store and refreshes once, sweeping old key-store items
+  const keeper2 = makeKeeper();
+  const learned2: string[] = [];
+  const restarted = new SendTokenStore({ file: path, keys: keeper2, secret: (token) => learned2.push(token) });
+  assert.deepEqual(restarted.state('fs'), { state: 'in', account: 'someone@example.com' });
+  const fresh = await restarted.token('fs', {
+    label: 'Feishu',
+    refresh: async (old) => {
+      assert.equal(old.accessToken, 'oa-access-secret-1');
+      assert.equal(old.refreshToken, 'oa-refresh-secret-1');
+      return { accessToken: 'oa-access-secret-2', refreshToken: 'oa-refresh-secret-2', expiresAt: Date.now() + 3_600_000 };
+    },
+  });
+  await keeper2.idle();
+  assert.equal(fresh, 'oa-access-secret-2');
+  assert.ok(!readFileSync(path, 'utf8').includes('oa-access-secret-2'));
+  assert.ok(!readFileSync(path, 'utf8').includes('oa-refresh-secret-2'));
+  assert.equal(memory.kept.size, 2, 'old rotated tokens swept from key store');
+  assert.ok(learned2.includes('oa-access-secret-1') && learned2.includes('oa-access-secret-2'));
+  assert.ok(!learned2.some((s) => isKeyReference(s)), 'key references are never taught to the scrubber');
+
+  // settle migrates system -> file and back to system cleanly
+  storage = 'file';
+  await keeper2.settle();
+  await keeper2.idle();
+  assert.equal(JSON.parse(readFileSync(path, 'utf8')).targets.fs.accessToken, 'oa-access-secret-2');
+  assert.equal(memory.kept.size, 0, 'swept from key store after moving back to file');
+  storage = 'system';
+  await keeper2.settle();
+  await keeper2.idle();
+  assert.ok(!readFileSync(path, 'utf8').includes('oa-access-secret-2'));
+  assert.equal(memory.kept.size, 2);
+
+  // drop returns revealed tokens and sweeps them from the key store
+  await restarted.load('fs');
+  const dropped = restarted.drop('fs');
+  await keeper2.idle();
+  assert.equal(dropped?.accessToken, 'oa-access-secret-2');
+  assert.equal(dropped?.refreshToken, 'oa-refresh-secret-2');
+  assert.equal(memory.kept.size, 0, 'dropped sign-in swept from key store');
+});
+
+test('send tokens: falls back to 0600 JSON when keyStorage === file or key store is unavailable; never returns oskey ref', async () => {
+  // 1. keyStorage === 'file' writes directly to mode-0600 JSON and never touches the store
+  const filePath = file();
+  const memory = memoryStore();
+  const fileKeeper = new KeyKeeper({ storage: () => 'file', store: () => memory.store, files: () => [{ path: filePath, kind: 'sendTokens' }] });
+  const fileStore = new SendTokenStore({ file: filePath, keys: fileKeeper });
+  await fileStore.set('gd', tokens({ accessToken: 'file-access-1', refreshToken: 'file-refresh-1' }));
+  assert.equal(memory.kept.size, 0);
+  assert.equal(JSON.parse(readFileSync(filePath, 'utf8')).targets.gd.accessToken, 'file-access-1');
+
+  // 2. keyStorage === 'system' with missing/locked store falls back to 0600 JSON without losing tokens
+  const missingPath = file();
+  const missingKeeper = new KeyKeeper({ storage: () => 'system', store: () => ({ missing: 'no key store on this machine' }), files: () => [{ path: missingPath, kind: 'sendTokens' }] });
+  const fallbackStore = new SendTokenStore({ file: missingPath, keys: missingKeeper });
+  await fallbackStore.set('fs', tokens({ accessToken: 'fallback-access-1', refreshToken: 'fallback-refresh-1' }));
+  if (process.platform !== 'win32') assert.equal(modeOf(missingPath), 0o600);
+  assert.equal(JSON.parse(readFileSync(missingPath, 'utf8')).targets.fs.accessToken, 'fallback-access-1');
+  assert.equal(await fallbackStore.token('fs', { label: 'Feishu', refresh: async () => tokens() }), 'fallback-access-1');
+
+  // 3. Sealed tokens whose key store later fails/locks NEVER leak an oskey reference from token()
+  const lockedPath = file();
+  const lockedMem = memoryStore();
+  const writerKeeper = new KeyKeeper({ storage: () => 'system', store: () => lockedMem.store, files: () => [{ path: lockedPath, kind: 'sendTokens' }] });
+  const writer = new SendTokenStore({ file: lockedPath, keys: writerKeeper });
+  await writer.set('gd', tokens({ accessToken: 'sealed-access', refreshToken: 'sealed-refresh' }));
+  await writerKeeper.idle();
+
+  lockedMem.state.broken = 'get';
+  const readerKeeper = new KeyKeeper({ storage: () => 'system', store: () => lockedMem.store, files: () => [{ path: lockedPath, kind: 'sendTokens' }] });
+  const reader = new SendTokenStore({ file: lockedPath, keys: readerKeeper });
+  await assert.rejects(
+    reader.token('gd', {
+      label: 'Google Docs',
+      refresh: async () => {
+        throw new Error('must not attempt refresh with unresolved oskey ref');
+      },
+    }),
+    (err: unknown) => (err as { code?: string; message?: string }).code === 'needs_sign_in' && /key store/i.test(String((err as { message?: string }).message)),
+  );
+});
+
+test('send tokens: concurrent drop during async keychain refresh wins cleanly and sweeps orphan keys', async () => {
+  const path = file();
+  const memory = memoryStore();
+  const keeper = new KeyKeeper({ storage: () => 'system', store: () => memory.store, files: () => [{ path, kind: 'sendTokens' }] });
+  const store = new SendTokenStore({ file: path, keys: keeper });
+  await store.set('fs', tokens({ accessToken: 'old-a', refreshToken: 'old-r', expiresAt: 0 }));
+  await keeper.idle();
+
+  let resolveRefresh!: (value: SendTokens) => void;
+  const inFlight = store.token('fs', {
+    label: 'Feishu',
+    refresh: () => new Promise((resolve) => { resolveRefresh = resolve; }),
+  });
+  await new Promise((done) => setTimeout(done, 10));
+  store.drop('fs');
+  resolveRefresh(tokens({ accessToken: 'late-a', refreshToken: 'late-r' }));
+  await assert.rejects(inFlight, code('needs_sign_in'));
+  await keeper.idle();
+  assert.equal(store.get('fs'), undefined);
+  assert.equal(memory.kept.size, 0, 'dropped target and stale refresh leave zero keys in store');
 });
 
 // ---- records --------------------------------------------------------------------------------------------------------

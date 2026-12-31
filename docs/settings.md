@@ -161,7 +161,7 @@ The keys you enter ([Where your keys are kept](#where-your-keys-are-kept)):
 
 | Key | Default | Means |
 | --- | --- | --- |
-| `keyStorage` | unset | `system`: in this computer's own key store. `file`: in `models.json` and `send.json`, which only you can read. Unset: `system` for your own home, `~/.agents/open-artifacts`; `file` for any other (`OPEN_ARTIFACTS_HOME`, an app with a home of its own). `open-artifacts config set keyStorage file` moves the keys back into the files at once, `system` out of them. Yours alone to set: an agent is refused at every [access level](#agent-permissions). |
+| `keyStorage` | unset | `system`: in this computer's own key store. `file`: in `models.json`, `send.json` and `send-tokens.json`, which only you can read. Unset: `system` for your own home, `~/.agents/open-artifacts`; `file` for any other (`OPEN_ARTIFACTS_HOME`, an app with a home of its own). `open-artifacts config set keyStorage file` moves the keys and send sign-in tokens back into the files at once, `system` out of them. Yours alone to set: an agent is refused at every [access level](#agent-permissions). |
 
 The home folder also holds `agent-plugins/`, which is not a setting: the plugin folders `open-artifacts agents install`
 assembles for the agent apps (laid out as a marketplace, the apps' own commands install from it; for Hermes and Devin,
@@ -520,8 +520,7 @@ you can ask the key store as Open Artifacts does. So also:
 - Keep the daily limit near what you use.
 - If you installed something you do not trust, revoke the key at the provider. Removing it here is not enough.
 
-**What stays in a file** only you can read (`0600`): the sign-ins at Feishu and Google (`send-tokens.json`), the sign-ins
-at sites, and the daemon's own token (`daemon.json`).
+**What stays in a file** only you can read (`0600`): the sign-ins at sites and the daemon's own tokens (`daemon.json`). Sign-ins at Feishu and Google (`send-tokens.json`) follow `keyStorage` too: their OAuth access and refresh tokens go into this computer's key store when `keyStorage` is `system`, and fall back to mode `0600` JSON when `keyStorage` is `file` or no key store is available.
 
 **An older version cannot use these keys.** The apps on this computer share one daemon, started from the newest runtime
 any of them has, so an app that carries an older one normally uses the newer. An older one does run when you pinned it
@@ -832,7 +831,7 @@ secret too, and `--format` chooses the file it is given.
 | File (in `~/.agents/open-artifacts/`, or `$OPEN_ARTIFACTS_HOME`) | Holds |
 | --- | --- |
 | `send.json` | The targets, what stands for their keys in [the key store](#where-your-keys-are-kept) (or the keys), and whether agents may send there (`agentMaySend`). Mode `0600`. No page, agent or list ever gets a key: they show its last four characters |
-| `send-tokens.json` | The sign-ins at Feishu and Google. Mode `0600`. **Sign out** and removing the target delete them |
+| `send-tokens.json` | The sign-ins at Feishu and Google: references to [the key store](#where-your-keys-are-kept) when `keyStorage` is `system` (else the tokens in mode `0600` JSON), plus expiry and account metadata. **Sign out** and removing the target delete them |
 | `send/<artifact id>.json` | What was sent where: the title, what you filled in, and the document's id at the service, so that the next send can update it. Kept while the artifact is in the trash |
 
 The daemon does the sending, on this computer. An artifact on a site is sent from the computer it was published from. Over

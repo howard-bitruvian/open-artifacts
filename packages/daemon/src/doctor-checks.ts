@@ -323,9 +323,9 @@ const keys: DoctorCheck = {
       : [null, null];
     const own = KeyKeeper.ofHome();
     return keyFiles().map((file) => {
-      const view: KeyStorageView = (file.kind === 'models' ? models?.keys : send?.keys) ?? own.view(file);
+      const view: KeyStorageView = (file.kind === 'models' ? models?.keys : file.kind === 'send' ? send?.keys : undefined) ?? own.view(file);
       const inFile = typedKeys(file);
-      const name = file.kind === 'models' ? 'Keys of model and media sources' : 'Keys of send targets';
+      const name = file.kind === 'models' ? 'Keys of model and media sources' : file.kind === 'send' ? 'Keys of send targets' : 'Sign-in tokens of send targets';
       const many = `${inFile} ${inFile === 1 ? 'key is' : 'keys are'} in ${file.path}, which only you can read`;
       if (view.problem && (inFile || view.storage === 'file' || view.store)) {
         return {

@@ -25,7 +25,7 @@ import { loadSettings } from './settings.ts';
 /** A file with keys in it. */
 export interface KeyFile {
   path: string;
-  kind: 'models' | 'send';
+  kind: 'models' | 'send' | 'sendTokens';
 }
 
 /** {@link KeyKeeper}'s options. */
@@ -91,9 +91,14 @@ function slotsOf(kind: KeyFile['kind'], value: unknown): Slot[] {
   if (kind === 'models') {
     each(value.providers, (name, entry) => add(entry, 'apiKey', `model source ${name}`));
     if (isRecord(value.media)) each(value.media.sources, (name, entry) => add(entry, 'apiKey', `media source ${name}`));
-  } else {
+  } else if (kind === 'send') {
     each(value.targets, (name, entry) => {
       if (isRecord(entry.secrets)) for (const secret of Object.keys(entry.secrets)) add(entry.secrets, secret, `send target ${name} (${secret})`);
+    });
+  } else {
+    each(value.targets, (name, entry) => {
+      add(entry, 'accessToken', `send sign-in ${name} (accessToken)`);
+      add(entry, 'refreshToken', `send sign-in ${name} (refreshToken)`);
     });
   }
   return slots;
@@ -103,13 +108,18 @@ function slotsOf(kind: KeyFile['kind'], value: unknown): Slot[] {
 export const keyFiles = (): KeyFile[] => [
   { path: modelsFile(), kind: 'models' },
   { path: files.send(), kind: 'send' },
+  { path: files.sendTokens(), kind: 'sendTokens' },
 ];
 
 /** How many keys a file holds as typed. */
 export const typedKeys = (file: KeyFile): number => slotsOf(file.kind, readJson<unknown>(file.path, null)).filter(({ text }) => typed(file.kind, text)).length;
 
-/** Whether a text is a key as typed: neither a reference nor read from the environment (a target's only when all of it is). */
-const typed = (kind: KeyFile['kind'], text: string): boolean => !isKeyReference(text) && !(kind === 'send' ? /^\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}$/ : /\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/).test(text);
+/** Whether a text is a key as typed: neither a reference nor read from the environment (a target's only when all of it is; OAuth tokens are never env templates). */
+const typed = (kind: KeyFile['kind'], text: string): boolean =>
+  !isKeyReference(text) &&
+  (kind === 'sendTokens'
+    ? true
+    : !(kind === 'send' ? /^\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}$/ : /\$\{[A-Za-z_][A-Za-z0-9_]*(?::-[^}]*)?\}/).test(text));
 
 interface Known {
   secret?: string;
@@ -281,7 +291,7 @@ export class KeyKeeper {
       }
       const reference = await store.put(id, slot.text, `Open Artifacts: ${slot.label}`);
       if ((await store.get(reference)) !== slot.text) throw new SecretStoreError('it gave back something else than was put in');
-      const hint = keyHintOf(slot.text);
+      const hint = file.kind === 'sendTokens' ? null : keyHintOf(slot.text);
       const text = hint && !/[\r\n]/.test(hint) ? `${reference}#${hint}` : reference;
       if (text.length > REFERENCE_MAX) throw new SecretStoreError('the key is too long for it', { ofSecret: true });
       this.#known.set(reference, { secret: slot.text });
@@ -354,6 +364,11 @@ export class KeyKeeper {
         writeJson(ledgerFile(), rest, 0o600);
       }
     }).catch((error: unknown) => this.#log(`the key store's list could not be written (${(error as NodeJS.ErrnoException)?.code ?? 'unknown'})`));
+  }
+
+  /** Schedules a sweep of store ids no file names any more (e.g. after a synchronous sign-out drop). */
+  sweep(): void {
+    this.#sweep();
   }
 
   /** Once what was begun is done (tests). */

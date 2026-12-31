@@ -672,3 +672,78 @@ test('secrets in the key store: a provider gets them, never the references; one 
   assert.equal(handed.length, 2);
   assert.ok(![w.said(), later.said(), JSON.stringify([list, run])].some((said) => said.includes(SECRET) || /oskey:[0-9a-f]/.test(said)));
 });
+
+test('OAuth sign-in tokens in the key store: callback seals them, send reveals them, sign-out revokes and sweeps them, locked store fails cleanly', async () => {
+  const memory = memoryStore();
+  const seenTokens: string[] = [];
+  const revoked: string[] = [];
+  const oauthProvider: SendProvider = {
+    ...provider('feishu', async (_work, ctx) => {
+      seenTokens.push(await ctx.token());
+      return { state: 'created', remote: { id: 'doc-1' } };
+    }),
+    signIn: {
+      callbackHost: '127.0.0.1',
+      authorizeUrl: ({ state }) => `https://feishu.example/auth?state=${state}`,
+      exchange: async () => ({
+        accessToken: 'feishu-access-secret-xyz',
+        refreshToken: 'feishu-refresh-secret-xyz',
+        expiresAt: Date.now() + 3_600_000,
+        account: 'owner@feishu.example',
+      }),
+      refresh: async () => ({
+        accessToken: 'feishu-access-refreshed',
+        refreshToken: 'feishu-refresh-refreshed',
+        expiresAt: Date.now() + 3_600_000,
+      }),
+      revoke: async ({ tokens }) => {
+        revoked.push(tokens.accessToken);
+      },
+    },
+  };
+  const makeKeys = () => new KeyKeeper({ storage: () => 'system', store: () => memory.store });
+  const env = { TEST_APP_SECRET: SECRET };
+  const keys1 = makeKeys();
+  const w = world([oauthProvider], { options: { keys: keys1, env } });
+  await w.service.set({ name: 'fs', target: { provider: 'feishu', settings: { appId: 'cli_1' }, secrets: { appSecret: '${TEST_APP_SECRET}' } } });
+  const started = await w.service.signIn({ name: 'fs' });
+  const stateParam = new URL(started.url).searchParams.get('state')!;
+  const cb = await w.service.callback(new URLSearchParams({ state: stateParam, code: 'oauth-code-1' }));
+  assert.equal(cb.page, 'done');
+  await keys1.idle();
+
+  // Disk holds only oskey references for OAuth tokens (and no raw secrets anywhere)
+  const disk = readFileSync(join(w.dir, 'send-tokens.json'), 'utf8');
+  assert.ok(!disk.includes('feishu-access-secret-xyz'), 'accessToken sealed in key store');
+  assert.ok(!disk.includes('feishu-refresh-secret-xyz'), 'refreshToken sealed in key store');
+  assert.match(disk, /"accessToken": "oskey:/);
+  assert.match(disk, /"refreshToken": "oskey:/);
+
+  // Fresh SendService instance (simulated daemon restart) reveals token from key store
+  const keys2 = makeKeys();
+  const restarted = world([oauthProvider], {
+    options: { keys: keys2, env, files: { targets: join(w.dir, 'send.json'), tokens: join(w.dir, 'send-tokens.json'), records: join(w.dir, 'send') } },
+  });
+  assert.equal((await send(restarted, { to: 'fs' })).state, 'done');
+  assert.deepEqual(seenTokens, ['feishu-access-secret-xyz']);
+
+  // Locked key store refuses send cleanly and never sends oskey:... to provider
+  memory.state.broken = 'get';
+  const lockedKeys = makeKeys();
+  const locked = world([oauthProvider], {
+    options: { keys: lockedKeys, env, files: { targets: join(w.dir, 'send.json'), tokens: join(w.dir, 'send-tokens.json'), records: join(w.dir, 'send') } },
+  });
+  const failed = await send(locked, { to: 'fs' });
+  assert.equal(failed.state, 'failed');
+  assert.equal(failed.error?.code, 'needs_sign_in');
+  assert.match(String(failed.error?.message), /key store/i);
+  assert.equal(seenTokens.length, 1, 'provider never received oskey ref');
+
+  // Unlock and sign out: revoke receives real accessToken and key store entries are swept
+  memory.state.broken = null;
+  await restarted.service.signOut({ name: 'fs' });
+  await keys2.idle();
+  assert.deepEqual(revoked, ['feishu-access-secret-xyz']);
+  assert.ok(!readFileSync(join(w.dir, 'send-tokens.json'), 'utf8').includes('oskey:'));
+  assert.ok(![w.said(), restarted.said(), locked.said()].some((s) => s.includes('feishu-access-secret-xyz') || s.includes('feishu-refresh-secret-xyz')));
+});
