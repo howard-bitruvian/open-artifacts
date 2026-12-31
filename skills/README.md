@@ -9,6 +9,8 @@ drives it from the command line. Needs Node.js 22.18+.
 The source is [openartifactsai/open-artifacts](https://github.com/openartifactsai/open-artifacts); this repository is written by its
 release workflow, one commit and one `vX.Y.Z` tag per release. Issues and changes go to the source repository.
 
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+
 ## Install
 
 With the [Skills CLI](https://github.com/vercel-labs/skills), for every agent it finds on this computer:
@@ -36,6 +38,12 @@ plugin there: see the [quick start](https://github.com/openartifactsai/open-arti
 has one too, a ZIP to upload with a light skill that downloads the runtime the first time, and so does Grok Bot, a ZIP to give a Bot whose skill runs the
 command line with npx. MiniMax Code's plugin
 carries the skill without the runtime: its launcher runs the one on the computer, or downloads it the first time.
+
+## Anonymous statistics
+
+Open Artifacts sends anonymous daily usage counts (version, platform, first-period flags, counts by built-in type, official template, and known agent app, plus comment counts) and official-marketplace template install counts (template name and version) to `https://open-artifacts.ai`. Nothing you made or named is ever sent — no artifact contents, titles, paths, prompts, comment text, custom names, or user/machine/session identifiers. Counting starts only after the one-time notice is shown on the home page or in an interactive terminal, and the first daily report is sent at earliest 24 hours later.
+
+Inspect what is queued or sent with `open-artifacts statistics` (or **Settings → Statistics**). Turn it off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. See [Anonymous statistics](https://github.com/openartifactsai/open-artifacts/blob/main/docs/statistics.md) for every field and retention detail.
 
 ## License
 

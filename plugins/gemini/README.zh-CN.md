@@ -6,6 +6,8 @@ macOS 上的 Gemini 应用能连 MCP 服务器，但没有插件、hooks，也�
 服务器后，Gemini 就能把幻灯片、设计稿、白板、表格、数据看板、文档、网页和动画做成作品，作品的文件经 `Artifact`
 工具写入。（Antigravity 是另一个应用，有自己的[插件](../antigravity/README.md)。）
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## 接入
 
 [Open Artifacts Desktop](../../README.zh-CN.md) 和命令行都可以安装、升级和卸载这个连接器。
@@ -134,6 +136,12 @@ Gemini 没有 hooks，外面也没有办法让 Gemini 开始一轮对话。在�
   要移除手动添加的连接器，请在 Gemini 的 **Customize → Connectors** 里操作。
 
 改动后，退出并重新打开 Gemini。作品仍保留在作品库中。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。
 
 ## 测过什么
 

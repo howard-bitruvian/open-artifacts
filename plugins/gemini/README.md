@@ -7,6 +7,8 @@ a local MCP server. Gemini then makes decks, designs, boards, spreadsheets, dash
 artifacts, and writes their files through the `Artifact` tool. (Antigravity is another app, with a
 [plugin](../antigravity/README.md) of its own.)
 
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+
 ## Set it up
 
 [Open Artifacts Desktop](../../README.md) and the command line can install, update and remove the connector.
@@ -142,6 +144,12 @@ you of this whenever it gives you a page.
   `open-artifacts agents update antigravity`. Remove a manual connector in Gemini’s **Customize → Connectors**.
 
 Quit and reopen Gemini after a change. Your artifacts stay in your library.
+
+## Anonymous statistics
+
+Open Artifacts sends anonymous daily usage counts (version, platform, first-period flags, counts by built-in type, official template, and known agent app, plus comment counts) and official-marketplace template install counts (template name and version) to `https://open-artifacts.ai`. Nothing you made or named is ever sent — no artifact contents, titles, paths, prompts, comment text, custom names, or user/machine/session identifiers. Counting starts only after the one-time notice is shown on the home page or in an interactive terminal, and the first daily report is sent at earliest 24 hours later.
+
+Inspect what is queued or sent with `open-artifacts statistics` (or **Settings → Statistics**). Turn it off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. See [Anonymous statistics](../../docs/statistics.md) for every field and retention detail.
 
 ## What was checked
 

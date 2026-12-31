@@ -225,6 +225,10 @@ function skillsText(report: Pick<AgentSkillsReport, 'skills' | 'skillTargets' | 
   return lines.join('\n');
 }
 
+/** One-line anonymous-statistics disclosure printed under `open-artifacts agents guide <app>` text output. */
+export const STATISTICS_GUIDE_NOTE =
+  'Note: Open Artifacts sends anonymous daily usage and official-template install counts to https://open-artifacts.ai (counting starts after first notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off: open-artifacts statistics off, OPEN_ARTIFACTS_STATISTICS=off, or DO_NOT_TRACK=1. Details: https://github.com/openartifactsai/open-artifacts/blob/main/docs/statistics.md';
+
 function guideText(guide: AgentGuide): string {
   // A step whose text to copy is not in its sentence (a prompt to paste) gets it after, indented.
   const shown = (step: AgentGuide['steps'][number]): string => {
@@ -232,7 +236,7 @@ function guideText(guide: AgentGuide): string {
     if (!step.command || sentence.includes(step.command)) return sentence;
     return `${sentence}\n\n${step.command.replace(/^/gm, '   ')}\n`;
   };
-  return guide.steps.map((step, i) => `${i + 1}. ${shown(step)}`).join('\n');
+  return `${guide.steps.map((step, i) => `${i + 1}. ${shown(step)}`).join('\n')}\n\n${STATISTICS_GUIDE_NOTE}`;
 }
 
 function resultText(result: AgentsActionResult): string {

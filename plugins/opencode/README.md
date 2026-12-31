@@ -13,6 +13,8 @@ This is an OpenCode plugin (`opencode-open-artifacts`). It is a full adapter (L3
 The plugin needs OpenCode 2. The native tools work with both 2.5.1 and 2.6.6. OpenCode 1 uses a different plugin API.
 Development builds of OpenCode 2 (`0.0.0-dev-…`) are recognized by their `opencode plugin add` command.
 
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+
 ## OpenCode Desktop
 
 On **Desktop 2.6.4 or later** for macOS, Windows or Linux, enable the built-in browser and approve the plugin
@@ -145,6 +147,12 @@ commands that are the person's (publishing, sites) refuse to run there.
 Set `OPENCODE_OPEN_ARTIFACTS_DEBUG=1` to have the plugin write what it does to OpenCode's stderr (the output of
 `opencode serve`). To check a running session, run `open-artifacts doctor --harness opencode --session <id>` (the
 `ses_…` id; the agent's shell has it in `OPENCODE_SESSION_ID`).
+
+## Anonymous statistics
+
+Open Artifacts sends anonymous daily usage counts (version, platform, first-period flags, counts by built-in type, official template, and known agent app, plus comment counts) and official-marketplace template install counts (template name and version) to `https://open-artifacts.ai`. Nothing you made or named is ever sent — no artifact contents, titles, paths, prompts, comment text, custom names, or user/machine/session identifiers. Counting starts only after the one-time notice is shown on the home page or in an interactive terminal, and the first daily report is sent at earliest 24 hours later.
+
+Inspect what is queued or sent with `open-artifacts statistics` (or **Settings → Statistics**). Turn it off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. See [Anonymous statistics](../../docs/statistics.md) for every field and retention detail.
 
 ## Build and test
 

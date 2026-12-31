@@ -3,6 +3,8 @@
 Slide decks, design canvases, whiteboards, spreadsheets, data dashboards, docs, animated films and design systems as folders of files that open in one local page where you view, edit
 and comment. Type `/open-artifacts slides …`, `design …`, `whiteboard …`, `sheets …`, `data …`, `docs …`, `motion …` or `page …` in the agent chat.
 
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+
 ## Install
 
 Install the plugin that Open Artifacts carries, with one command or with Open Artifacts Desktop's
@@ -128,3 +130,9 @@ The Cursor CLI (`cursor-agent -p`) runs the plugin's `sessionStart` (for a new c
 Cursor's auto-review (Smart Mode) may stop an `ArtifactComments` reply it takes for a write to an outside service. The
 tools say they work only on this computer's artifact folders (`openWorldHint: false`); if a reply is still stopped,
 approve it on the card Cursor shows, or tell the agent to reply in the thread.
+
+## Anonymous statistics
+
+Open Artifacts sends anonymous daily usage counts (version, platform, first-period flags, counts by built-in type, official template, and known agent app, plus comment counts) and official-marketplace template install counts (template name and version) to `https://open-artifacts.ai`. Nothing you made or named is ever sent — no artifact contents, titles, paths, prompts, comment text, custom names, or user/machine/session identifiers. Counting starts only after the one-time notice is shown on the home page or in an interactive terminal, and the first daily report is sent at earliest 24 hours later.
+
+Inspect what is queued or sent with `open-artifacts statistics` (or **Settings → Statistics**). Turn it off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. See [Anonymous statistics](../../docs/statistics.md) for every field and retention detail.

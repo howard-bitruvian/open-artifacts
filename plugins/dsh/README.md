@@ -4,6 +4,8 @@
 `@openartifactsai/harness-kit`, and the reference for an integration that shows pages inside the app. The integrator
 guide is [docs/integrating.md](../../docs/integrating.md).
 
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+
 ## What it gives DSH
 
 | Part | What it does | Code |
@@ -174,6 +176,12 @@ general-purpose browser that goes wherever the person or the agent sends it, wit
 widen, and remote pages opened in that tab before the move to the kit too. `ask` would need an `allowRemote` dialog,
 for which DSH has no API. `open-artifacts doctor --harness dsh` shows the policy for each remote type
 ([remote types](../../docs/integrating/remote-types.md)).
+
+## Anonymous statistics
+
+Open Artifacts sends anonymous daily usage counts (version, platform, first-period flags, counts by built-in type, official template, and known agent app, plus comment counts) and official-marketplace template install counts (template name and version) to `https://open-artifacts.ai`. Nothing you made or named is ever sent — no artifact contents, titles, paths, prompts, comment text, custom names, or user/machine/session identifiers. Counting starts only after the one-time notice is shown on the home page or in an interactive terminal, and the first daily report is sent at earliest 24 hours later.
+
+Inspect what is queued or sent with `open-artifacts statistics` (or **Settings → Statistics**). Turn it off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. See [Anonymous statistics](../../docs/statistics.md) for every field and retention detail.
 
 ## Build and test
 

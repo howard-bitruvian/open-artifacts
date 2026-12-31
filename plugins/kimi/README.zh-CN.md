@@ -6,6 +6,8 @@
 
 按 Kimi Work 3.2.31（macOS）写成，依据是它的代码、它自带的命令行和它的插件检查。还没有在运行中的应用里检查过：见[检查过什么](#检查过什么)。Windows 没有看过。
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## 安装
 
 在 macOS 上，一条命令，或者 Open Artifacts Desktop 侧边栏的 **Agent 插件**（**安装**），就能登记 Open Artifacts 自带的插件（和你的命令行或 Desktop 同一个版本，不下载任何东西）：
@@ -81,6 +83,12 @@ hook 拿得到会话（`session_id`）和它的文件夹（`cwd`），并把会�
 ## 向模型提问的页面
 
 插件的 profile 没有 `generate`，所以向模型提问的页面（`use("sample")`）不会提供 Kimi 自己的模型；这样的页面会提供本机找到的其他应用。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。
 
 ## 检查过什么
 

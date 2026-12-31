@@ -1059,3 +1059,22 @@ test('the list carries every app in order and reads only; the steps by hand come
   assert.deepEqual(w.calls, []);
   assert.deepEqual(report.apps.filter((app) => codes(app).includes('guide-only')).map((app) => app.id), ['zcode', 'grok-bot'], 'only these are set up by hand alone');
 });
+
+test('agents guide: text output includes anonymous-statistics disclosure while --json preserves AgentGuide contract', async () => {
+  const w = world();
+  const textOut: unknown[] = [];
+  assert.equal(await agentsCommand('guide', { args: ['hermes'], out: (value) => textOut.push(value), personOnly: () => undefined, context: () => w.ctx }), 0);
+  const printed = String(textOut[0] ?? '');
+  assert.match(printed, /anonymous daily usage and official-template install counts/i);
+  assert.match(printed, /counting starts after first notice; first daily report at earliest 24h later/);
+  assert.match(printed, /open-artifacts statistics off/);
+  assert.match(printed, /OPEN_ARTIFACTS_STATISTICS=off/);
+  assert.match(printed, /DO_NOT_TRACK=1/);
+  assert.match(printed, /https:\/\/github\.com\/openartifactsai\/open-artifacts\/blob\/main\/docs\/statistics\.md/);
+
+  const jsonOut: unknown[] = [];
+  assert.equal(await agentsCommand('guide', { args: ['hermes', '--json'], out: (value) => jsonOut.push(value), personOnly: () => undefined, context: () => w.ctx }), 0);
+  const guide = jsonOut[0] as { steps?: unknown[] };
+  assert.deepEqual(Object.keys(guide), ['steps'], '--json keeps the AgentGuide contract unchanged');
+  assert.ok(Array.isArray(guide.steps) && guide.steps.length > 0);
+});

@@ -12,6 +12,8 @@
 
 已在 macOS 版 Grok Bot 1.10.0 里实际试过，见[测过什么](#测过什么)。
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## 需要什么
 
 - 存放作品的那台电脑上装有 Grok Bot 桌面应用，已登录并且开着。
@@ -126,6 +128,12 @@ Bot 也可以不用你的电脑，直接用你托管的站点：把 `https://<�
 `markers: ["SAND_LOCAL_EXEC_GENERATION"]`，`wake: ["inbox"]` 加 `wakesIdle: false`，`open: "browser"`，`caps.tools: "cli"`。
 它没有 `sessionEnv`：Cursor 也会设置 `CURSOR_CONVERSATION_ID`，这个变量说明不了命令来自哪个应用，所以改在命令行里指明。它也没有
 `policy.artifacts`。它的 `rules` 让 Bot 把每条命令都放在你的电脑上运行、少发命令、在两台电脑之间复制文件，并请你回来说「看评论」。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。
 
 ## 测过什么
 

@@ -6,6 +6,8 @@
 
 Trae 没有公开它的插件格式。这个插件按 macOS 上的 Trae 3.6.38 写成，依据是应用实际会加载什么，以及它的代码：见[检查过什么](#检查过什么)，那里也写了哪些没检查过。Trae 文档里的 [Trae 插件](https://docs.trae.ai/plugin/what-is-trae-plugin)是另一回事：那是字节跳动给 VS Code 和 JetBrains 系列 IDE 做的扩展，本插件不管它。
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## 安装
 
 一条命令，或者 Open Artifacts Desktop 侧边栏的 **Agent 插件**（**安装**），就能装上 Open Artifacts 自带的插件（和你的命令行或 Desktop 同一个版本，不下载任何东西）：
@@ -131,6 +133,12 @@ Trae 没法为一条评论自己开始新的一轮。你从页面发送的内容
 | `Stop` | 交出 agent 工作期间到达的消息，让它继续 |
 
 它们按 `claude-code` 这种 hook 方言回答，Trae 认这种格式。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。
 
 ## 限制
 

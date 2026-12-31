@@ -6,6 +6,8 @@
 
 这是一个 Pi 包（`pi-open-artifacts`），里面只有一个扩展。它基于 `@openartifactsai/harness-kit`，是 Harness API 上的完整适配器（L3），并自带 Open Artifacts 运行时（`@openartifactsai/cli`）。
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## 安装
 
 `open-artifacts agents list` 会显示 Pi 里有没有这个插件、是哪个版本（Desktop：侧边栏的 **Agent 插件**）。`open-artifacts agents install pi`（Desktop：**安装**）运行 `pi install npm:pi-open-artifacts@<版本>`，版本固定为这个 Open Artifacts 的版本（Pi 自己从 npm 下载）；Open Artifacts 更新后，`agents update pi`（Desktop：**升级**）用新版本再运行一次；`agents uninstall pi` 运行 `pi remove npm:pi-open-artifacts`。之后在 Pi 里运行 `/reload` 或开一个新会话。`open-artifacts agents guide pi` 会打印同样的步骤。
@@ -63,6 +65,12 @@ Pi 没有自己的页面视图：`Artifact {action: "open"}` 在电脑的浏览�
 daemon 里 Pi 的 profile 是 `packages/daemon/harnesses/pi.json`（harness 名 `pi`）。Pi 执行的 shell 命令带有 `PI_CODING_AGENT` 和 `PI_SESSION_ID`，所以 agent 运行的 `open-artifacts` 命令会被识别为 Pi 的，属于本人的命令（发布、站点）在那里会拒绝运行。
 
 设置 `PI_OPEN_ARTIFACTS_DEBUG=1`，扩展会把它做的事写到 stderr。要检查一个正在运行的会话，运行 `open-artifacts doctor --harness pi --session <id>`（会话 id 见 Pi 的 `/session`）。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。
 
 ## 构建和测试
 
