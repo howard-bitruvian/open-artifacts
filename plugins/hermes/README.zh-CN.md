@@ -6,6 +6,8 @@
 
 这是一个用 Python 写的 Hermes 插件（只用标准库）。它通过 `open-artifacts harness --stdio --harness hermes` 说 Harness API，是完整适配器（L3）；这是非 Node 宿主接入的官方路径（见[集成指南](../../docs/integrating.zh-CN.md)）。
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## 安装
 
 `open-artifacts agents list` 会显示 Hermes Agent 里有没有这个插件、是哪个版本（Desktop：侧边栏的 **Agent 插件**）。`open-artifacts agents install hermes`（Desktop：**安装**）用这个 Open Artifacts 自带的插件替你做下面这些步骤，不下载任何东西：把插件组装到 `<主目录>/agent-plugins/hermes/`，把 `~/.hermes/plugins/open-artifacts` 链接过去（Windows 上是 junction），从链接的文件夹渲染 skill（第 3 步），再运行 `hermes plugins enable open-artifacts` 和第 2 步。不在终端里运行时，`hermes plugins enable` 只启用插件，不授予它申请的任何权限：想让页面按名字指定模型，请自己在终端运行 `hermes plugins enable open-artifacts` 并授予 `llm.model_override`。`agents uninstall hermes` 会关掉插件，删掉链接、Open Artifacts 渲染的 skill 和那个文件夹。想自己动手，就按下面的步骤做（`open-artifacts agents guide hermes`，Desktop：**查看步骤**，会打印出来）。
@@ -103,6 +105,12 @@ daemon 给 Hermes 用的 profile 是 `packages/daemon/harnesses/hermes.json`（h
 如果开启了 `plugins.isolation: host`，每个 profile 的插件都在独立进程中运行，请显式指定不同的目录。
 
 要把作品文件也分开放，在每个目录中设置不同的 `homeWorkspace`。切换目录不会迁移已发布的作品或旧会话记录。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。
 
 ## 已知限制
 

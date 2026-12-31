@@ -97,8 +97,8 @@ test('rootMarketplace points the one plugin at the folder the catalog is in', ()
 
 test('rewriteReadmeLinks turns links into the source repository into GitHub links', () => {
   assert.equal(
-    rewriteReadmeLinks('[a](../../docs/settings.md) [b](../README.md#x) [c](#install) [d](https://example.com)'),
-    '[a](https://github.com/openartifactsai/open-artifacts/blob/main/docs/settings.md) [b](https://github.com/openartifactsai/open-artifacts/blob/main/plugins/README.md#x) [c](#install) [d](https://example.com)',
+    rewriteReadmeLinks('[a](../../docs/settings.md) [s](../../docs/statistics.md) [zh](../../docs/statistics.zh-CN.md) [b](../README.md#x) [c](#install) [d](https://example.com)'),
+    '[a](https://github.com/openartifactsai/open-artifacts/blob/main/docs/settings.md) [s](https://github.com/openartifactsai/open-artifacts/blob/main/docs/statistics.md) [zh](https://github.com/openartifactsai/open-artifacts/blob/main/docs/statistics.zh-CN.md) [b](https://github.com/openartifactsai/open-artifacts/blob/main/plugins/README.md#x) [c](#install) [d](https://example.com)',
   );
 });
 

@@ -13,6 +13,8 @@ skill; the runtime comes from npm the first time a Bot uses it (about 40 MB).
 
 Tried in Grok Bot 1.10.0 on macOS: see [What was checked](#what-was-checked).
 
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+
 ## What you need
 
 - The Grok Bot desktop app on the computer that will keep the artifacts, signed in and running.
@@ -141,6 +143,12 @@ A Bot can reach a site you host instead of your computer: add `https://<your sit
 variable cannot say which app a command comes from, and it is named on the command line instead. It has no
 `policy.artifacts` either. Its `rules` tell the Bot to run every command on your computer, to keep the commands few, to
 copy files across, and to ask you to come back and say "check the comments".
+
+## Anonymous statistics
+
+Open Artifacts sends anonymous daily usage counts (version, platform, first-period flags, counts by built-in type, official template, and known agent app, plus comment counts) and official-marketplace template install counts (template name and version) to `https://open-artifacts.ai`. Nothing you made or named is ever sent — no artifact contents, titles, paths, prompts, comment text, custom names, or user/machine/session identifiers. Counting starts only after the one-time notice is shown on the home page or in an interactive terminal, and the first daily report is sent at earliest 24 hours later.
+
+Inspect what is queued or sent with `open-artifacts statistics` (or **Settings → Statistics**). Turn it off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. See [Anonymous statistics](../../docs/statistics.md) for every field and retention detail.
 
 ## What was checked
 

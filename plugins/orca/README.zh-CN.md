@@ -12,6 +12,8 @@ Open Artifacts 在 Orca 里接起来：agent 做的幻灯片、设计稿、白�
   [插件](https://github.com/openartifactsai/open-artifacts/blob/main/plugins/README.md)），它带来工具、skill 和运行时；或者
 - 命令行 `npm i -g @openartifactsai/cli`，供没有 Open Artifacts 插件的 agent 使用（见[其他 agent](#其他-agent)）。
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## 安装
 
 `open-artifacts agents list` 会显示 Orca 里有没有这个插件、是哪个版本（Desktop：侧边栏的 **Agent 插件**）。插件是从 Orca 的 `~/Library/Application Support/orca/plugins/plugins.lock.json` 读的，所以只在 macOS 上有效。`open-artifacts agents install orca`（Desktop：**安装**）调用应用里自带的命令行 `Orca.app/Contents/Resources/bin/orca plugin install openartifactsai/open-artifacts-orca@v<版本>`，固定装这个 Open Artifacts 版本对应的发布。这个命令行只是把请求交给正在运行的 Orca，所以 Orca 没开时会先在后台把它打开（你正在用的应用仍在前面）；打不开时才会停下，提示你打开 Orca。第一次安装会在写入任何东西之前停下，列出插件要的权限（见下表）和一个 fingerprint：用 `open-artifacts agents install orca --approve <fingerprint>` 批准（Desktop 会问你）。Open Artifacts 更新后，`agents update orca`（Desktop：**升级**）用同样的方式装上新的发布，没有新增权限时沿用你的批准；`agents uninstall orca` 运行 `orca plugin uninstall`。别的仓库装的同名插件，只有加 `--replace` 才会被替换，而且要等新的装好之后才删。`open-artifacts agents guide orca` 会打印下面的步骤。
@@ -119,3 +121,9 @@ MCP server：Orca 会给每个 agent 都打开插件带的 server，已经装了
 
 和 agent 自己的插件一样：放在 agent 工作的文件夹里，`artifacts/<slug>`；通过这个 MCP server 接入的 agent 用 `orca`
 profile，行为相同。见[设置](https://github.com/openartifactsai/open-artifacts/blob/main/docs/settings.zh-CN.md)。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。

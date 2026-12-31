@@ -9,6 +9,8 @@ install. Doubao Work uses its own Node.js. Upload `open-artifacts-doubao.zip` di
 in 0.30.0) contains the skill and launcher. If no compatible runtime is installed, the launcher downloads it on
 first use (39.3 MB in 0.30.0, 112.9 MB unpacked).
 
+> **Anonymous statistics:** Open Artifacts sends anonymous daily usage and official-template install counts to `https://open-artifacts.ai` (counting starts after a one-time notice; first daily report at earliest 24h later; no content, paths, prompts, or IDs). Turn off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. Details: [Anonymous statistics](#anonymous-statistics).
+
 ## Install
 
 `open-artifacts agents list` shows whether Doubao Work is on this computer and which version of the plugin it has
@@ -211,6 +213,12 @@ agent that nothing sent from a page can start a turn: whenever it gives a `view_
 task and say 「看评论」 after sending, then reads what was sent with `comments '{"action":"read",…}'`; it starts no
 background `wait`, since Doubao Work cannot tell it when one ends. The profile has no `generate`, so a page that asks a
 model (`use("sample")`) is not offered Doubao's.
+
+## Anonymous statistics
+
+Open Artifacts sends anonymous daily usage counts (version, platform, first-period flags, counts by built-in type, official template, and known agent app, plus comment counts) and official-marketplace template install counts (template name and version) to `https://open-artifacts.ai`. Nothing you made or named is ever sent — no artifact contents, titles, paths, prompts, comment text, custom names, or user/machine/session identifiers. Counting starts only after the one-time notice is shown on the home page or in an interactive terminal, and the first daily report is sent at earliest 24 hours later.
+
+Inspect what is queued or sent with `open-artifacts statistics` (or **Settings → Statistics**). Turn it off any time with `open-artifacts statistics off`, `"statistics": false` in `settings.json`, `OPEN_ARTIFACTS_STATISTICS=off`, or `DO_NOT_TRACK=1`. See [Anonymous statistics](../../docs/statistics.md) for every field and retention detail.
 
 ## What was checked
 

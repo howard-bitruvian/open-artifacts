@@ -8,6 +8,8 @@
 
 需要 OpenCode 2。已在 2.5.1 和 2.6.6 验证原生工具可用。OpenCode 1 使用另一套插件 API。OpenCode 2 的开发版（`0.0.0-dev-…`）按有没有 `opencode plugin add` 命令来识别。
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## OpenCode Desktop
 
 在 macOS、Windows 或 Linux 的 **Desktop 2.6.4 及以上版本**中，启用内置浏览器，并按提示为插件授权。插件通过 `server-rpc` 向本地 OpenCode 服务获取页面地址，通过 `embeds` 在聊天旁打开页面。插件文件变动后，Desktop 可能会再次请求授权。
@@ -90,6 +92,12 @@ OpenCode 的可执行文件是用 Bun 构建的，所以 daemon 用 Node.js 22.1
 daemon 里 OpenCode 的 profile 是 `packages/daemon/harnesses/opencode.json`（harness 名 `opencode`）。OpenCode 执行的 shell 命令带有 `OPENCODE_SESSION_ID`，所以 agent 运行的 `open-artifacts` 命令会被识别为那个会话的，属于本人的命令（发布、站点）在那里会拒绝运行。
 
 设置 `OPENCODE_OPEN_ARTIFACTS_DEBUG=1`，插件会把它做的事写到 OpenCode 的 stderr（`opencode serve` 的输出）。要检查一个正在运行的会话，运行 `open-artifacts doctor --harness opencode --session <id>`（`ses_…` 那个 id；agent 的 shell 里 `OPENCODE_SESSION_ID` 就是它）。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。
 
 ## 构建和测试
 

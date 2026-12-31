@@ -4,6 +4,8 @@
 
 给豆包工作（Doubao Work，字节跳动的桌面 agent 应用）用，在「本地电脑」任务里。让豆包做幻灯片、设计画布、白板、电子表格、数据看板、文档、动画短片和设计系统：每件作品是本机的一个文件夹，在同一个本地页面里查看、修改、评论和导出。豆包工作使用自带的 Node.js。直接上传 `open-artifacts-doubao.zip`，无需解压。这个小包（0.30.0 约 63 KiB）包含 skill 和启动器。电脑上缺少兼容运行时，启动器才会在首次使用时下载（0.30.0 下载量为 39.3 MB，解压后为 112.9 MB）。
 
+> **匿名统计：** Open Artifacts 会在展示一次提示后向 `https://open-artifacts.ai` 发送匿名每日使用计数与官方模板安装计数（首次每日报告最早在 24 小时后发送；从不发送内容、路径、提示词或任何标识）。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、`OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。详情见[匿名统计](#匿名统计)。
+
 ## 安装
 
 `open-artifacts agents list` 会显示这台电脑上有没有豆包工作、它装的插件是哪个版本（Desktop：侧边栏的 **Agent 插件**）。版本从豆包工作在任务开始时从插件里复制过去的 skill 里读：`…/DoubaoWork/<profile>/.doubaowork/agent_mode/workspace/.user_skills/open-artifacts/SKILL.md`（macOS 上在 `~/Library/Application Support/` 下面）。`agents list` 只在 macOS 上找豆包工作：在别的系统上它把文件放在哪里还不知道。
@@ -125,6 +127,12 @@ skill 自己的文件夹永远不会被当成工作区：从那里运行的命�
 ## Profile
 
 `packages/daemon/harnesses/doubao.json`：级别 L1，`entry: "cli"`（agent 通过命令行连到守护进程），`sessionEnv: "MCP_VM_CONVERSATION_ID"`，`markers: ["DOUBAO_OFFICE_AGENT_NAME"]`（豆包的 agent 运行的每条命令里都有它，所以只能由你本人运行的命令，比如 `runtime update`，在那里会被拒绝），`wake: ["inbox"]` 加 `wakesIdle: false`，`open: "browser"`，`caps.tools: "cli"`，`policy.artifacts: "workspace"`。它的 `rules` 告诉 agent：页面上发出的东西没法开启新的一轮，所以每次给出 `view_url` 时，都要告诉你发完之后回到这个任务说「看评论」，然后用 `comments '{"action":"read",…}'` 读发来的内容；不在后台跑 `wait`，因为豆包工作没法在它结束时通知 agent。profile 没有 `generate`，所以向模型提问的页面（`use("sample")`）不会把豆包的模型列为可选。
+
+## 匿名统计
+
+Open Artifacts 会向 `https://open-artifacts.ai` 发送匿名的每日使用计数（版本号、平台、首次报告周期标记、按内置类型/官方模板/已知 agent 应用统计的新建次数，以及评论条数）和官方市场模板的安装计数（仅模板名称和版本）。从不发送你的作品内容、标题、路径、提示词、评论文字、自定义名称，或任何用户、电脑、会话标识。只有在首页或交互式终端向你展示过一次提示后才开始计数，首次每日报告最早在 24 小时后发送。
+
+运行 `open-artifacts statistics`（或在首页打开**设置 → 匿名统计**）可逐字查看待发送和已发送的记录。随时可通过 `open-artifacts statistics off`、`settings.json` 中的 `"statistics": false`、环境变量 `OPEN_ARTIFACTS_STATISTICS=off` 或 `DO_NOT_TRACK=1` 关闭。所有字段与保留周期见[匿名统计](../../docs/statistics.zh-CN.md)。
 
 ## 验证过什么
 
