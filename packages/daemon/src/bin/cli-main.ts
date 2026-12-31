@@ -683,7 +683,10 @@ async function mcpBridge(): Promise<void> {
         harness,
         session,
         workspace,
-        daemon: async () => (state = (await readDaemon()) ?? (await ensureDaemon())),
+        daemon: async () => {
+          state = (await readDaemon()) ?? (await ensureDaemon());
+          return state.agentToken ? { ...state, token: state.agentToken } : state;
+        },
         notify: ({ url, title }) =>
           write(
             JSON.stringify({
