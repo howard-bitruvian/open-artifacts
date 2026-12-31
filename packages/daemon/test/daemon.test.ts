@@ -607,7 +607,8 @@ test('GET /a/<id> injects the boot object into the Shell', async () => {
   assert.equal(boot.agentName, 'Agent');
   assert.equal((await fetch(`${state.url}/a/art_nothere`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 404);
   assert.equal((await fetch(`${state.url}/_open-artifacts/shell/../daemon.json`)).status, 404);
-  assert.equal((await fetch(`${state.url}/_open-artifacts/shell/index.html`)).status, 200);
+  assert.equal((await fetch(`${state.url}/_open-artifacts/shell/index.html`)).status, 401);
+  assert.equal((await fetch(`${state.url}/_open-artifacts/shell/index.html`, { headers: { cookie: daemon.localBrowserCookie() } })).status, 200);
 });
 
 test('Harness API: hello with a bad token is refused', async () => {
