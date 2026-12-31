@@ -129,13 +129,15 @@ describe('a type of a project not trusted yet', () => {
 
   test('its frame page gets the policy and the sandbox; its static page the policy, the sandbox and the Shell frame-src', async () => {
     const { port, host, path } = await framePage(frameUrl);
-    const page = await call('GET', port, '/_f/x/', { headers: { Host: `${artifactIdOf(frameUrl)}.frame.localhost:${port}` } });
+    const frameHost = new URL(daemon.frameOrigin(artifactIdOf(frameUrl)!));
+    frameHost.port = String(port);
+    const page = await call('GET', port, '/_f/x/', { headers: { Host: frameHost.host } });
     assert.equal(page.status, 200);
     assert.equal(page.headers['content-security-policy'], installedTypeCsp([]));
     const session = JSON.parse((await call('GET', port, `${path}api/frame/session`, { headers: { Host: host } })).text) as { sandbox?: string };
     assert.equal(session.sandbox, RESTRICTED_FRAME_SANDBOX);
 
-    const sp = await call('GET', daemon.port, '/', { headers: { Host: `${artifactIdOf(staticUrl)}.frame.localhost:${daemon.port}` } });
+    const sp = await call('GET', daemon.port, '/', { headers: { Host: new URL(daemon.frameOrigin(artifactIdOf(staticUrl)!)).host } });
     assert.equal(sp.status, 200);
     assert.equal(sp.headers['content-security-policy'], installedTypeCsp(NETWORK));
     const boot = JSON.parse((await call('GET', daemon.port, `/api/open-artifacts.${R.boot}?id=${artifactIdOf(staticUrl)}`, { headers: token() })).text) as { sandbox?: string };
@@ -150,7 +152,7 @@ describe('a type of a project not trusted yet', () => {
     symlinkSync(join(outside, 'secret.txt'), join(project, '.agents', 'artifact-types', 'ps', 'leak.txt'));
     const root = String((await tool('Artifact', { action: 'read', url: staticUrl })).root);
     symlinkSync(join(outside, 'secret.txt'), join(root, 'leak.txt'));
-    const host = { Host: `${artifactIdOf(staticUrl)}.frame.localhost:${daemon.port}` };
+    const host = { Host: new URL(daemon.frameOrigin(artifactIdOf(staticUrl)!)).host };
     for (const path of ['/leak.txt', '/_root/leak.txt']) {
       const r = await call('GET', daemon.port, path, { headers: host });
       assert.equal(r.status, 404, path);
@@ -186,12 +188,14 @@ describe('a type of a project not trusted yet', () => {
     assert.equal((await tool('ArtifactComments', { action: 'read', url: frameUrl })).third_party_notice, undefined);
 
     const { port, host, path } = await framePage(frameUrl);
-    const page = await call('GET', port, '/_f/x/', { headers: { Host: `${artifactIdOf(frameUrl)}.frame.localhost:${port}` } });
+    const frameHost = new URL(daemon.frameOrigin(artifactIdOf(frameUrl)!));
+    frameHost.port = String(port);
+    const page = await call('GET', port, '/_f/x/', { headers: { Host: frameHost.host } });
     assert.equal(page.status, 200);
     assert.equal(page.headers['content-security-policy'], undefined);
     assert.equal((JSON.parse((await call('GET', port, `${path}api/frame/session`, { headers: { Host: host } })).text) as { sandbox?: string }).sandbox, undefined);
 
-    const sp = await call('GET', daemon.port, '/', { headers: { Host: `${artifactIdOf(staticUrl)}.frame.localhost:${daemon.port}` } });
+    const sp = await call('GET', daemon.port, '/', { headers: { Host: new URL(daemon.frameOrigin(artifactIdOf(staticUrl)!)).host } });
     assert.equal(sp.headers['content-security-policy'], undefined);
     const boot = JSON.parse((await call('GET', daemon.port, `/api/open-artifacts.${R.boot}?id=${artifactIdOf(staticUrl)}`, { headers: token() })).text) as { sandbox?: string };
     assert.equal(boot.sandbox, undefined);

@@ -111,6 +111,8 @@ export interface OpenRequest {
   lang?: string;
   /** Local servers only. Origins assigned to the editor and (for frame types) its content by the HTTPS listener. */
   ownerOrigins?: { editor: string; content?: string };
+  /** Local servers only. Per-boot capability keys embedded in local named hosts (`--<key>.type.localhost` / `--<key>.frame.localhost`). */
+  localKeys?: { type?: string; frame?: string };
   /** Origin of the Shell that will frame the page. */
   shell?: string;
   /**

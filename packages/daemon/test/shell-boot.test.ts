@@ -187,7 +187,7 @@ test('artifacts.boot: unknown ids and writes are refused', async () => {
 /** A request to a static entry's own origin (fetch cannot set Host). */
 function frameGet(id: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; headers: IncomingHttpHeaders; body: string }> {
   return new Promise((done, fail) => {
-    const req = request(`${state.url}${path}`, { headers: { Host: `${id}.frame.localhost:${daemon.port}`, ...headers } }, (res) => {
+    const req = request(`${state.url}${path}`, { headers: { Host: new URL(daemon.frameOrigin(id)).host, ...headers } }, (res) => {
       let body = '';
       res.on('data', (chunk) => (body += chunk));
       res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body }));
