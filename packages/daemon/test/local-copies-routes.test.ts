@@ -408,7 +408,7 @@ test('the service hears when the first page of an artifact opens and the last on
   const id = publishedCopy(daemon.store, 'Pages', { type: 'named' });
   const boot = await call<ShellBoot>(LIBRARY_ROUTES.boot, undefined, { id });
   const page = new URL(boot.page!);
-  assert.match(page.host, /^named\.type\.localhost:/);
+  assert.match(page.host, /^named--[0-9a-f]{16,32}\.type\.localhost:/);
   /** A page's event stream, on the page's own name. */
   const open = (): ClientRequest => {
     const stream = request({ host: '127.0.0.1', port: daemon.port, path: `${page.pathname}events`, headers: { Host: page.host, Accept: 'text/event-stream' } });
