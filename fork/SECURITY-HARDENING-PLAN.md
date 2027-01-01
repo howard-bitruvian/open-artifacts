@@ -83,6 +83,16 @@ fork/
 
 **Upstream PR Target:** `pr/loopback-auth-and-hermes-hardening` (`a9710cb6d`, `ad0cf8acf`, `c7ff3fbe8`, Grind Rounds 1–3 fixes `95ea1a277`, `2408375b4`, `901f999ed`; pushed to `origin` and merged into `fork` as `09b5ef39d`; verified with `npm run typecheck`, full `protocol`+`server-sdk`+`daemon` 3,502/3,502 pass, 77/77 security+Send+Hermes tests, and 3-round `/100x-grind` `deepseek-v4-pro` Green light: 0 blocker, 0 major, `Ready to ship: yes`).
 
+### Post-grind follow-up (`4877351a8`) — referenced against `abundantbeing/hermes-browser-extension`
+
+A security-model review against [hermes-browser-extension](https://github.com/abundantbeing/hermes-browser-extension) (loopback `API_SERVER_KEY` ≥16 chars + single-use tickets kept out of URLs + fail-closed controller authority + metadata-only persistence) confirmed WS1 is the same shape — our `daemon.json` (`0600`, `doctor`-checked) is the analogue of its `chrome.storage.local` key. Three gaps surfaced, two closed here:
+
+- [x] **Gap 1 — bootstrap ticket out of the request line:** the `oa-local` ticket now rides a URL fragment (`/__open-artifacts/auth/redeem?next=<path>#ticket=<t>`) instead of the query string, so it is never sent to the daemon, never logged, and never sent as a `Referer`. A new zero-dynamic-content auto-submit page (`LOCAL_AUTH_REDEEM_PATH`) reads the fragment and posts the ticket back to `/__open-artifacts/auth` (still single-use, 60s, `safeNextPath` open-redirect sanitization, `Referrer-Policy: no-referrer`). The sign-in/code unlock page stays `default-src 'none'` (zero-JS); only the redeem page allows `script-src 'unsafe-inline'` for its static auto-submit.
+- [x] **Gap 3 — token rotation documented:** `docs/integrating/security*.md` now states `token`/`agentToken` are per-boot secrets regenerated on every daemon start — a restart rotates both and every other client (Desktop, CLI, MCP bridge, running agent sessions) must re-read `daemon.json` and reconnect; there is no mid-run rotation command.
+- [ ] **Gap 2 — enforced untrusted-content markers:** the extension wraps page text in spoof-proof `UNTRUSTED_*_START/END` markers; Open Artifacts expresses "content is data, not instructions" as prose (`docs/agent-guide.md`, `docs/integrating/security.md`). This is the same defense WS3's scanner already plans (`<<<UNTRUSTED_FILE_<nonce>…>>>` delimiters) — tracked as a WS3 requirement, not back-ported into WS1.
+
+Verified: `npm run typecheck`; daemon suite 2,725 tests (2,719 pass, 0 fail, 6 skipped). Commit `4877351a8` is on `fork`; it must be cherry-picked onto `pr/loopback-auth-and-hermes-hardening` (after that branch is rebased onto the current `main`) before the upstream PR is opened.
+
 ---
 
 ## Workstream 2: Telemetry Context & Clear Disclosure (Item 2)
