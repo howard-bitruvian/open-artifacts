@@ -17,7 +17,7 @@ import { userInfo } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, resolve, sep } from 'node:path';
 import { WorkspaceDirectory, readSharingState } from '@openartifactsai/protocol/workspace-files';
 import { holdsLock, lockHolder, takeLock } from './daemon-lock.ts';
-import { LOCAL_AUTH_PATH, LocalAuth, safeTokenEqual } from './local-auth.ts';
+import { LOCAL_AUTH_PATH, LOCAL_AUTH_REDEEM_PATH, LocalAuth, safeTokenEqual } from './local-auth.ts';
 import { Readable, type Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import {
@@ -2659,6 +2659,9 @@ export class Daemon extends EventEmitter<{ exit: [] }> {
     }
     if (p === LOCAL_AUTH_PATH && !this.ownerRequests.has(req)) {
       return this.localAuth.handleAuth(req, res, url, (origin) => this.ownOrigin(origin, req), /^zh\b/i.test(langOf(req) ?? ''));
+    }
+    if (p === LOCAL_AUTH_REDEEM_PATH && !this.ownerRequests.has(req)) {
+      return this.localAuth.handleRedeem(req, res, /^zh\b/i.test(langOf(req) ?? ''));
     }
     // A `media.create` call's one-time file addresses (an adapter whose files are not on this computer's disk).
     if (this.mediaLinks.handle(req, res, p)) return;
