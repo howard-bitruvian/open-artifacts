@@ -336,7 +336,7 @@ describe('HTTPS owner library', () => {
     assert.equal((await postAs(other)('access.signout', { device: theirs!.id })).status, 404);
     // An agent's session, and a page of another site.
     const agent = { 'x-open-artifacts-agent': 'dsh session e2e-owner' };
-    assert.equal((await status(agent)).remote!.devices, undefined);
+    assert.equal((await status({ ...agent, cookie: daemon.localBrowserCookie() })).remote!.devices, undefined);
     assert.equal((await signOut(local(agent), theirs!.id)).status, 403);
     assert.equal((await signOut(local({ origin: 'https://elsewhere.invalid' }), theirs!.id)).status, 403);
     for (const act of [{ action: 'devices' }, { action: 'logout', device: theirs!.id }]) {
@@ -347,14 +347,14 @@ describe('HTTPS owner library', () => {
 
     // Settings on this computer lists both and signs the lost one out; what it had open closes.
     const ids = (list: RemoteDevice[] = []) => list.map((d) => d.id).sort();
-    assert.deepEqual(ids((await status()).remote!.devices), ids([mine!, theirs!]));
+    assert.deepEqual(ids((await status({ cookie: daemon.localBrowserCookie() })).remote!.devices), ids([mine!, theirs!]));
     const stream = await new Promise<IncomingMessage>((resolve, reject) => {
       https.get(`https://127.0.0.1:${port}/api/open-artifacts.events`, { ca, headers: { cookie: lost, host: new URL(origin).host }, agent: false }, resolve).on('error', reject);
     });
     const closed = new Promise((resolve) => stream.once('close', resolve));
     stream.on('error', () => undefined);
     stream.resume();
-    assert.equal((await signOut(local(), theirs!.id)).status, 200);
+    assert.equal((await signOut(local({ cookie: daemon.localBrowserCookie() }), theirs!.id)).status, 200);
     await closed;
     assert.equal((await artifacts(lost)).status, 401);
     assert.equal((await artifacts(other)).status, 200);
