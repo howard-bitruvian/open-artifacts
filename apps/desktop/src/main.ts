@@ -538,9 +538,21 @@ async function start() {
         body: JSON.stringify({ next: '/' }),
       });
       if (!minted.ok) return;
-      const payload = (await minted.json()) as { url?: unknown };
-      if (typeof payload.url !== 'string') return;
-      const redeemed = await fetch(payload.url, { redirect: 'manual' });
+      const payload = (await minted.json()) as { ticket?: unknown };
+      if (typeof payload.ticket !== 'string') return;
+      // The ticket is the secret and rides a URL fragment (never the request line), so a GET cannot redeem it; post
+      // the ticket to the auth endpoint the way the daemon's redeem page does, and read the oa-local cookie from the
+      // 303. The Origin and Sec-Fetch-Site headers satisfy the POST CSRF check in handleAuth.
+      const redeemed = await fetch(`${state.url}/__open-artifacts/auth`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Origin: state.url,
+          'Sec-Fetch-Site': 'same-origin',
+        },
+        body: new URLSearchParams({ ticket: payload.ticket, next: '/' }),
+        redirect: 'manual',
+      });
       const rawCookie = redeemed.headers.get('set-cookie') ?? '';
       const match = /^oa-local=([^;]+)/.exec(rawCookie);
       if (!match?.[1]) return;
