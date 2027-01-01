@@ -91,7 +91,7 @@ A security-model review against [hermes-browser-extension](https://github.com/ab
 - [x] **Gap 3 — token rotation documented:** `docs/integrating/security*.md` now states `token`/`agentToken` are per-boot secrets regenerated on every daemon start — a restart rotates both and every other client (Desktop, CLI, MCP bridge, running agent sessions) must re-read `daemon.json` and reconnect; there is no mid-run rotation command.
 - [ ] **Gap 2 — enforced untrusted-content markers:** the extension wraps page text in spoof-proof `UNTRUSTED_*_START/END` markers; Open Artifacts expresses "content is data, not instructions" as prose (`docs/agent-guide.md`, `docs/integrating/security.md`). This is the same defense WS3's scanner already plans (`<<<UNTRUSTED_FILE_<nonce>…>>>` delimiters) — tracked as a WS3 requirement, not back-ported into WS1.
 
-Verified: `npm run typecheck`; daemon suite 2,725 tests (2,719 pass, 0 fail, 6 skipped). Commit `4877351a8` is on `fork`; it must be cherry-picked onto `pr/loopback-auth-and-hermes-hardening` (after that branch is rebased onto the current `main`) before the upstream PR is opened.
+Verified: `npm run typecheck`; daemon tests pass in isolation (local-auth 6/6, owner-access 26/26, local-copies-routes 18/18; the full suite shows a few pre-existing timing flakes under 16-way concurrency that pass alone and are identical to upstream/fork code). The branch `pr/loopback-auth-and-hermes-hardening` was rebased onto `main` (`1f424ce66`), commit `4877351a8` cherry-picked as `708efb287`, a test-adaptation fixup (`705c05ce5`) restored the `localBrowserCookie()` / capability-key test expectations that the rebase dropped from the fork merge, and the branch was force-pushed to `origin`.
 
 ---
 
