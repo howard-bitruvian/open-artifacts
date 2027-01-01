@@ -17,6 +17,7 @@ import os
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
@@ -98,19 +99,31 @@ def mint_browser_cookie(state):
         {"next": "/"},
         {"Authorization": "Bearer " + state["token"], "Content-Type": "application/json"},
     )
-    if status != 200 or not minted.get("url"):
+    if status != 200 or not minted.get("ticket"):
         fail("local.ticket failed: %s %s" % (status, minted))
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *_a, **_kw):
             return None
 
+    # The ticket is the secret, so it rides the URL fragment and is never sent in a request line; the daemon's redeem
+    # page reads the fragment and posts it back. Post it the same way the page would, then read the oa-local cookie.
+    form = urllib.parse.urlencode({"ticket": minted["ticket"], "next": "/"}).encode()
+    request = urllib.request.Request(
+        state["url"] + "/__open-artifacts/auth",
+        data=form,
+        headers={
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Origin": state["url"],
+            "Sec-Fetch-Site": "same-origin",
+        },
+    )
     opener = urllib.request.build_opener(NoRedirect)
     try:
-        opener.open(minted["url"], timeout=30)
-        fail("expected 302 from /__open-artifacts/auth")
+        opener.open(request, timeout=30)
+        fail("expected 303 from /__open-artifacts/auth")
     except urllib.error.HTTPError as err:
-        if err.code != 302:
+        if err.code != 303:
             fail("unexpected auth status: %s" % err.code)
         set_cookie = err.headers.get("Set-Cookie") or ""
         pair = set_cookie.split(";", 1)[0].strip()
