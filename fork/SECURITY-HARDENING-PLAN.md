@@ -81,7 +81,7 @@ fork/
   - [x] **Slim build option (`scripts/build-skill.mjs`, `scripts/build-plugins.mjs`):** Added `--no-agent-plugins` flag so Hermes-only builds skip bundling 15+ unrelated wrappers into `vendor/agent-plugins/`.
   - [x] **Keychain for Send OAuth tokens (`c7ff3fbe8`):** Routed `packages/daemon/src/send/tokens.ts` and `packages/daemon/src/send/service.ts` through `KeyKeeper` (`packages/daemon/src/key-keeper.ts` + `secret-store.ts`) when `keyStorage === 'system'` (bare `oskey:`/`dpapi:` refs with no `#hint` suffix, automatic `settle()` migration, sign-out `sweep()`, generation-gated concurrent refresh/drop, and `needs_sign_in` refusal if the store is locked/unavailable), falling back to mode-`0600` JSON when `keyStorage === 'file'` or no key store is available; surfaced in `doctor` (`doctor-checks.ts`) and synced EN + zh-CN docs (`docs/settings*.md`, `docs/send*.md`, `docs/references/architecture.md`).
 
-**Upstream PR Target:** `pr/loopback-auth-and-hermes-hardening` (`a9710cb6d`, `ad0cf8acf`, `c7ff3fbe8`, Grind Rounds 1–3 fixes `95ea1a277`, `2408375b4`, `901f999ed`; pushed to `origin` and merged into `fork` as `09b5ef39d`; verified with `npm run typecheck`, full `protocol`+`server-sdk`+`daemon` 3,502/3,502 pass, 77/77 security+Send+Hermes tests, and 3-round `/100x-grind` `deepseek-v4-pro` Green light: 0 blocker, 0 major, `Ready to ship: yes`).
+**Upstream PR Target:** `pr/loopback-auth-and-hermes-hardening` (`a9710cb6d`, `ad0cf8acf`, `c7ff3fbe8`, Grind Rounds 1–3 fixes `95ea1a277`, `2408375b4`, `901f999ed`; pushed to `origin` and merged into `fork` as `09b5ef39d`; verified with `npm run typecheck`, full `protocol`+`server-sdk`+`daemon` 3,502/3,502 pass, 77/77 security+Send+Hermes tests, and 3-round `/100x-grind` `deepseek-v4-pro` Green light: 0 blocker, 0 major, `Ready to ship: yes`). Rebased onto `main` `1f424ce66` (upstream v0.43.3) and re-ground — see "Re-grind after rebase" below.
 
 ### Post-grind follow-up (`4877351a8`) — referenced against `abundantbeing/hermes-browser-extension`
 
@@ -92,6 +92,15 @@ A security-model review against [hermes-browser-extension](https://github.com/ab
 - [ ] **Gap 2 — enforced untrusted-content markers:** the extension wraps page text in spoof-proof `UNTRUSTED_*_START/END` markers; Open Artifacts expresses "content is data, not instructions" as prose (`docs/agent-guide.md`, `docs/integrating/security.md`). This is the same defense WS3's scanner already plans (`<<<UNTRUSTED_FILE_<nonce>…>>>` delimiters) — tracked as a WS3 requirement, not back-ported into WS1.
 
 Verified: `npm run typecheck`; daemon tests pass in isolation (local-auth 6/6, owner-access 26/26, local-copies-routes 18/18; the full suite shows a few pre-existing timing flakes under 16-way concurrency that pass alone and are identical to upstream/fork code). The branch `pr/loopback-auth-and-hermes-hardening` was rebased onto `main` (`1f424ce66`), commit `4877351a8` cherry-picked as `708efb287`, a test-adaptation fixup (`705c05ce5`) restored the `localBrowserCookie()` / capability-key test expectations that the rebase dropped from the fork merge, and the branch was force-pushed to `origin`.
+
+### Re-grind after rebase onto upstream v0.43.3 (`main` `1f424ce66`)
+
+A fresh `/100x-grind` (up to 4 rounds, `deepseek-v4-pro`, 0 helpers, self-judged) on the rebased branch caught two regressions the rebase + fragment-ticket change had introduced, and both are now fixed and cherry-picked into `fork`:
+
+- [x] **Hermes fake-gateway redeem (`0aee713fd`, on `fork` as `cc80a9480`):** the fragment-ticket change broke `plugins/hermes/test/fake_gateway.py`, which still GETted the minted URL; it now POSTs the ticket to `/__open-artifacts/auth` the way the real redeem page does.
+- [x] **Desktop `oa-local` cookie sync (`c83a95ece`, on `fork` as `eb469d569`):** `syncLocalSessionCookie` in `apps/desktop/src/main.ts` GETted the minted URL, but a URL-fragment ticket is never sent on a GET, so the redeem page returned the 200 auto-submit HTML with no `Set-Cookie` and the cookie was never installed. It now POSTs the ticket (`Content-Type: application/x-www-form-urlencoded`, `Origin` + `Sec-Fetch-Site: same-origin`, `redirect: 'manual'`) and reads `oa-local` from the 303 — mirroring `packages/daemon/test/local-auth.test.ts`.
+
+Grind result: Round 2 fresh judge returned `Ready to ship: yes` (0 blockers, 0 majors); 3 findings total (1 major fixed, 1 minor accepted + deferred, 1 nit rejected). Verified with `npm run typecheck` and 119 deterministic tests (local-auth 6/6, owner-access 26/26, send-service 40/40, harness-embed 18/18, local-copies-routes 18/18, hermes 11/11). The branch was pushed to `origin` (`705c05ce5 → c83a95ece`) and both fixes cherry-picked into `fork`.
 
 ---
 
