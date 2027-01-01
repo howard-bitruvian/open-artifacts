@@ -8,8 +8,11 @@
  * Every daemon boot generates an in-memory 256-bit `browserSecret` (never written to disk) tied to a host-only
  * `HttpOnly; SameSite=Strict; Path=/` cookie (`oa-local`). A browser obtains that cookie only through an authenticated
  * bootstrap path:
- *   1. A single-use ticket (`/__open-artifacts/auth?ticket=<t>&next=<path>`) minted internally when the daemon opens
- *      the local browser, or via `POST /api/open-artifacts.local.ticket` by a process holding the owner token.
+ *   1. A single-use ticket minted internally when the daemon opens the local browser, or via
+ *      `POST /api/open-artifacts.local.ticket` by a process holding the owner token. The ticket is the secret, so it
+ *      rides the URL fragment (`<redeem>?next=<path>#ticket=<t>`): a fragment is never sent to the daemon in the
+ *      request line, never logged, and never sent as a `Referer`. A tiny auto-submit page on the redeem path reads the
+ *      fragment and posts the ticket to `/__open-artifacts/auth`, which consumes it and sets the cookie.
  *   2. A valid embedded-view ticket (`?view=<ticket>`) issued over the authenticated Harness API (e.g. Desktop).
  *   3. A single-use 12-character Crockford Base32 sign-in code (`open-artifacts daemon code`) submitted on the zero-JS
  *      local unlock page (`POST /__open-artifacts/auth`), rate-limited to 5 failed attempts.
@@ -19,6 +22,8 @@ import { createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 export const LOCAL_AUTH_PATH = '/__open-artifacts/auth';
+/** Fragment-redeem page: reads `#ticket=...` from the URL and posts it to `LOCAL_AUTH_PATH` (never server-readable). */
+export const LOCAL_AUTH_REDEEM_PATH = '/__open-artifacts/auth/redeem';
 export const LOCAL_SESSION_COOKIE = 'oa-local';
 
 const TICKET_TTL_MS = 60_000;
@@ -140,9 +145,11 @@ export class LocalAuth {
     const ticket = randomBytes(24).toString('base64url');
     const next = safeNextPath(nextPath);
     this.tickets.set(ticket, { next, until: this.now() + TICKET_TTL_MS });
-    const params = new URLSearchParams({ ticket });
-    if (next !== '/') params.set('next', next);
-    return { ticket, path: `${LOCAL_AUTH_PATH}?${params.toString()}`, expiresInSeconds: Math.floor(TICKET_TTL_MS / 1000) };
+    // The ticket is the secret, so it rides the URL fragment: a fragment is never sent to the server in the request
+    // line, never logged, and never sent as a `Referer`. The non-secret `next` stays in the query so the redeem page
+    // can read it. `sendRedeemPage` turns the fragment back into a form POST.
+    const query = next !== '/' ? `?next=${encodeURIComponent(next)}` : '';
+    return { ticket, path: `${LOCAL_AUTH_REDEEM_PATH}${query}#ticket=${ticket}`, expiresInSeconds: Math.floor(TICKET_TTL_MS / 1000) };
   }
 
   /** Full bootstrap URL on `origin` for a single-use browser session opening `nextPath`. */
@@ -253,18 +260,9 @@ ${retry ? '<p role=alert id=problem>' + w.warning + '</p>' : ''}<button>${w.butt
     }
     if (req.method === 'GET') {
       req.resume();
-      const target = this.consumeTicket(url.searchParams.get('ticket'));
-      if (!target) {
-        this.sendLoginPage(res, url.searchParams.get('next') ?? '/', chinese, Boolean(url.searchParams.get('ticket')));
-        return;
-      }
-      const next = safeNextPath(url.searchParams.get('next') ?? target);
-      res.writeHead(302, {
-        Location: next,
-        'Set-Cookie': this.setCookieHeader(),
-        'Cache-Control': 'no-store',
-        'Referrer-Policy': 'no-referrer',
-      }).end();
+      // A ticket is no longer redeemable from the query string: it rides the `#ticket=` fragment of the redeem page,
+      // which posts it back (see `handleRedeem`). A direct GET here is the zero-JS unlock page for the sign-in code.
+      this.sendLoginPage(res, url.searchParams.get('next') ?? '/', chinese, false);
       return;
     }
     if (req.method === 'POST') {
@@ -285,6 +283,24 @@ ${retry ? '<p role=alert id=problem>' + w.warning + '</p>' : ''}<button>${w.butt
         return;
       }
       const form = new URLSearchParams(body);
+      const ticket = form.get('ticket');
+      if (ticket !== null) {
+        // Single-use ticket posted by the fragment redeem page: consume it, then set the cookie. The stored target is
+        // the authoritative fallback; a `next` supplied in the form is sanitized exactly like the sign-in code's.
+        const target = this.consumeTicket(ticket);
+        if (!target) {
+          this.sendLoginPage(res, safeNextPath(form.get('next')), chinese, true);
+          return;
+        }
+        const redirectTo = form.get('next') ? safeNextPath(form.get('next')) : target;
+        res.writeHead(303, {
+          Location: redirectTo,
+          'Set-Cookie': this.setCookieHeader(),
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+        }).end();
+        return;
+      }
       const next = safeNextPath(form.get('next'));
       if (!this.verifyCode(form.get('code') ?? '')) {
         this.sendLoginPage(res, next, chinese, true);
@@ -299,6 +315,63 @@ ${retry ? '<p role=alert id=problem>' + w.warning + '</p>' : ''}<button>${w.butt
     }
     req.resume();
     res.writeHead(405, { Allow: 'GET, POST', 'Cache-Control': 'no-store' }).end();
+  }
+
+  /**
+   * Zero-dynamic-content auto-submit page that reads the `#ticket=` fragment and posts it to `LOCAL_AUTH_PATH`.
+   *
+   * This page renders nothing from the request into its HTML: `ticket` and `next` are read at runtime from the URL and
+   * assigned to hidden input `.value` properties (never `innerHTML`), so there is no injection surface. The only script
+   * is the static auto-submit below, which is why `script-src 'unsafe-inline'` is scoped to this page alone — the
+   * sign-in/code unlock page keeps `default-src 'none'` (zero-JS).
+   */
+  sendRedeemPage(res: ServerResponse, chinese: boolean): void {
+    const w = chinese
+      ? { signingIn: '正在登录…', noScript: '需要启用 JavaScript 才能打开此页面。' }
+      : { signingIn: 'Signing in…', noScript: 'JavaScript is required to open this page.' };
+    res.writeHead(200, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    });
+    res.end(`<!doctype html><html lang="${chinese ? 'zh-CN' : 'en'}"><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><meta name=color-scheme content="light dark"><title>Open Artifacts</title>
+<style>body{margin:0;display:grid;min-height:100vh;place-items:center;background:transparent;color:canvastext;font:14px/20px system-ui,sans-serif}</style>
+<p>${w.signingIn}</p>
+<script>
+(function () {
+  var m = /(?:^|&)ticket=([^&]+)/.exec(location.hash.replace(/^#/, ''));
+  if (!m) return;
+  var ticket = decodeURIComponent(m[1]);
+  var next = new URLSearchParams(location.search).get('next') || '/';
+  var f = document.createElement('form');
+  f.method = 'post';
+  f.action = ${JSON.stringify(LOCAL_AUTH_PATH)};
+  var t = document.createElement('input'); t.type = 'hidden'; t.name = 'ticket'; t.value = ticket;
+  var n = document.createElement('input'); n.type = 'hidden'; n.name = 'next'; n.value = next;
+  f.appendChild(t); f.appendChild(n);
+  document.body.appendChild(f);
+  f.submit();
+})();
+</script>
+<noscript><p>${w.noScript}</p></noscript>`);
+  }
+
+  /** Serves the fragment redeem page (`LOCAL_AUTH_REDEEM_PATH`) on loopback, GET/HEAD only. */
+  handleRedeem(req: IncomingMessage, res: ServerResponse, chinese: boolean): void {
+    if (!isLoopbackAddress(req.socket?.remoteAddress)) {
+      req.resume();
+      res.writeHead(403, { 'Cache-Control': 'no-store', 'Content-Type': 'text/plain; charset=utf-8' }).end('Forbidden');
+      return;
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      req.resume();
+      res.writeHead(405, { Allow: 'GET, HEAD', 'Cache-Control': 'no-store' }).end();
+      return;
+    }
+    req.resume();
+    this.sendRedeemPage(res, chinese);
   }
 
   private sweepTickets(): void {

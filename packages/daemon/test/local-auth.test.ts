@@ -17,7 +17,7 @@ import { after, before, test } from 'node:test';
 import { LIBRARY_ROUTES as R, type DaemonState } from '@openartifactsai/protocol';
 import { readDaemon } from '../src/client.ts';
 import { startDaemon, type Daemon } from '../src/daemon.ts';
-import { LOCAL_AUTH_PATH, LOCAL_SESSION_COOKIE } from '../src/local-auth.ts';
+import { LOCAL_AUTH_PATH, LOCAL_AUTH_REDEEM_PATH, LOCAL_SESSION_COOKIE } from '../src/local-auth.ts';
 import './helpers.ts';
 import { tempDir } from './helpers.ts';
 import { runTestCli } from './cli-helper.ts';
@@ -168,7 +168,7 @@ test('single-use ticket mints HttpOnly SameSite=Strict cookie, strips open redir
     title: 'Ticket Artifact',
   });
 
-  // Mint ticket using owner token
+  // Mint ticket using owner token; the ticket (the secret) rides the URL fragment, never the query string
   const mintRes = await fetch(`${state.url}/api/open-artifacts.local.ticket`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', authorization: `Bearer ${state.token}` },
@@ -176,13 +176,23 @@ test('single-use ticket mints HttpOnly SameSite=Strict cookie, strips open redir
   });
   assert.equal(mintRes.status, 200);
   const minted = (await mintRes.json()) as { ticket: string; url: string; path: string };
-  assert.ok(minted.url.startsWith(`${state.url}${LOCAL_AUTH_PATH}?ticket=`));
+  assert.ok(minted.url.startsWith(`${state.url}${LOCAL_AUTH_REDEEM_PATH}?next=`), minted.url);
+  assert.match(minted.url, /#ticket=[A-Za-z0-9_-]+$/);
+  assert.ok(!minted.url.includes('?ticket='), 'the ticket must never appear in the query string');
 
-  // Redeem ticket (with malicious open-redirect override attempted via next=//evil.example -> sanitized to /)
-  const redeemRes = await fetch(`${state.url}${LOCAL_AUTH_PATH}?ticket=${encodeURIComponent(minted.ticket)}&next=//evil.example`, {
+  // The redeem page (GET) is the auto-submit page (200), never a server-side redirect; the fragment is not sent here
+  const redeemPage = await fetch(minted.url, { redirect: 'manual' });
+  assert.equal(redeemPage.status, 200);
+  assert.match(redeemPage.headers.get('content-security-policy') ?? '', /script-src 'unsafe-inline'/);
+
+  // Redeem the ticket by posting it (with a malicious open-redirect override attempted via next=//evil.example -> /)
+  const redeemRes = await fetch(`${state.url}${LOCAL_AUTH_PATH}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: state.url, 'sec-fetch-site': 'same-origin' },
+    body: new URLSearchParams({ ticket: minted.ticket, next: '//evil.example' }).toString(),
     redirect: 'manual',
   });
-  assert.equal(redeemRes.status, 302);
+  assert.equal(redeemRes.status, 303);
   assert.equal(redeemRes.headers.get('location'), '/', 'open-redirect target sanitized to /');
   const setCookie = redeemRes.headers.get('set-cookie') ?? '';
   assert.ok(setCookie.startsWith(`${LOCAL_SESSION_COOKIE}=`), setCookie);
@@ -191,8 +201,13 @@ test('single-use ticket mints HttpOnly SameSite=Strict cookie, strips open redir
   assert.match(setCookie, /Path=\//i);
   const cookiePair = setCookie.split(';')[0]!;
 
-  // Replay of same ticket is rejected
-  const replay = await fetch(minted.url, { redirect: 'manual' });
+  // Replay of the same ticket is rejected (single-use)
+  const replay = await fetch(`${state.url}${LOCAL_AUTH_PATH}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', origin: state.url, 'sec-fetch-site': 'same-origin' },
+    body: new URLSearchParams({ ticket: minted.ticket, next: '/' }).toString(),
+    redirect: 'manual',
+  });
   assert.equal(replay.status, 401);
 
   // Cookie unlocks GET /a/<id> and same-origin JSON writes
